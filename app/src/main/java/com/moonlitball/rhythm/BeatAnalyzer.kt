@@ -86,11 +86,14 @@ object BeatAnalyzer {
             }
         }
 
+        val firstBeatFrame = generateSequence(bestPhase) { it + bestLag }
+            .firstOrNull { it < novelty.size && novelty[it] >= 0.08f }
+            ?: bestPhase
         val beatMs = bestLag * hopMs
         val bpm = (60_000.0 / beatMs).toInt().coerceIn(minBpm, maxBpm)
         val durationMs = rmsEnvelope.size * hopMs
         val beats = buildList {
-            var time = bestPhase * hopMs
+            var time = firstBeatFrame * hopMs
             while (time < durationMs) {
                 add(time.toLong())
                 time += beatMs
