@@ -102,12 +102,25 @@ object BeatAnalyzer {
         return BeatAnalysis(bpm, bestScore.coerceIn(0.0, 1.0).toFloat(), beats)
     }
 
-    fun createChart(analysis: BeatAnalysis): List<ChartNote> {
+    fun createChart(analysis: BeatAnalysis, durationMs: Long? = null): List<ChartNote> {
         val lanes = listOf(
             DanceLane.LEFT, DanceLane.UP, DanceLane.RIGHT, DanceLane.DOWN,
             DanceLane.LEFT, DanceLane.RIGHT, DanceLane.UP, DanceLane.DOWN
         )
-        return analysis.beatTimesMs.mapIndexed { index, time ->
+        val beatTimes = if (
+            durationMs != null && durationMs > 0 && analysis.beatTimesMs.size >= 2
+        ) {
+            val first = analysis.beatTimesMs.first()
+            val interval = analysis.beatTimesMs[1] - first
+            if (interval > 0) buildList {
+                var time = first
+                while (time < durationMs) {
+                    add(time)
+                    time += interval
+                }
+            } else analysis.beatTimesMs
+        } else analysis.beatTimesMs
+        return beatTimes.mapIndexed { index, time ->
             ChartNote(index, time, lanes[index % lanes.size])
         }
     }
