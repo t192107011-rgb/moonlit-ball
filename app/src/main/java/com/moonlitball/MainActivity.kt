@@ -26,11 +26,14 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import com.moonlitball.rhythm.DanceLane
+import com.moonlitball.rhythm.ChartNote
+import com.moonlitball.rhythm.analyzeAudioFile
 import com.moonlitball.rhythm.Judgement
 import com.moonlitball.rhythm.RhythmEngine
 import com.moonlitball.rhythm.RhythmSnapshot
 import com.moonlitball.rhythm.createDemoChart
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val Night = Color(0xFF090B1B)
 private val Panel = Color(0xFF171A35)
@@ -62,6 +65,10 @@ private fun MoonlitApp() {
     var position by remember { mutableStateOf(0L) }
     var screen by remember { mutableStateOf("home") }
     var engine by remember { mutableStateOf(RhythmEngine(createDemoChart())) }
+    var analyzedChart by remember { mutableStateOf<List<ChartNote>?>(null) }
+    var analysisLabel by remember { mutableStateOf("尚未分析节拍") }
+    var isAnalyzing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -71,6 +78,8 @@ private fun MoonlitApp() {
                 )
             } catch (_: SecurityException) { }
             songUri = uri
+            analyzedChart = null
+            analysisLabel = "尚未分析节拍 · 可先使用演示谱"
             songName = uri.lastPathSegment?.substringAfterLast('/') ?: "已导入舞曲"
             player.setMediaItem(MediaItem.fromUri(uri))
             player.prepare()
@@ -115,11 +124,31 @@ private fun MoonlitApp() {
                 } else {
                     HomeScreen(
                         songName, isPlaying, position, duration, songUri != null,
-                        onImport = { audioPicker.launch(arrayOf("audio/*", "application/octet-stream")) },
+                        onImport = { audioPicker.launch(arrayOf("audio/*")) },
                         onPlay = { if (player.isPlaying) player.pause() else player.play() },
+                        onAnalyze = {
+                            val selectedUri = songUri
+                            if (selectedUri != null && !isAnalyzing) {
+                                scope.launch {
+                                    isAnalyzing = true
+                                    analysisLabel = "正在解码音乐并分析节拍…"
+                                    try {
+                                        val result = analyzeAudioFile(context, selectedUri)
+                                        analyzedChart = result.chart
+                                        analysisLabel = "检测 BPM：${result.beatAnalysis.bpm} · 置信度 ${(result.beatAnalysis.confidence * 100).toInt()}% · ${result.chart.size} 个舞步"
+                                    } catch (error: Exception) {
+                                        analysisLabel = "分析失败：${error.message ?: "音频格式暂不支持"}"
+                                    } finally {
+                                        isAnalyzing = false
+                                    }
+                                }
+                            }
+                        },
+                        analysisLabel = analysisLabel,
+                        isAnalyzing = isAnalyzing,
                         onStartDance = {
                             if (songUri != null) {
-                                engine = RhythmEngine(createDemoChart())
+                                engine = RhythmEngine(analyzedChart ?: createDemoChart())
                                 screen = "dance"
                                 player.seekTo(0)
                                 player.play()
@@ -135,7 +164,8 @@ private fun MoonlitApp() {
 @Composable
 private fun HomeScreen(
     songName: String, isPlaying: Boolean, position: Long, duration: Long, hasSong: Boolean,
-    onImport: () -> Unit, onPlay: () -> Unit, onStartDance: () -> Unit
+    onImport: () -> Unit, onPlay: () -> Unit, onAnalyze: () -> Unit,
+    analysisLabel: String, isAnalyzing: Boolean, onStartDance: () -> Unit
 ) {
     Column(
         Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 28.dp),
@@ -169,12 +199,20 @@ private fun HomeScreen(
                 Text("${formatTime(position)} / ${formatTime(duration)}", color = Muted, fontSize = 11.sp)
             }
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(
+            onClick = onAnalyze, enabled = hasSong && !isAnalyzing,
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
+        ) { Text(if (isAnalyzing) "正在分析…" else "分析歌曲节拍") }
+        Spacer(Modifier.height(6.dp))
+        Text(analysisLabel, color = if (analysisLabel.startsWith("分析失败")) Color(0xFFFF8B9A) else Muted, fontSize = 10.sp, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(12.dp))
         Button(
-            onClick = onStartDance, enabled = hasSong,
+            onClick = onStartDance, enabled = hasSong && !isAnalyzing,
             modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Gold, disabledContainerColor = Color(0xFF514B42))
-        ) { Text("进入舞会", color = Night, fontSize = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp) }
+        ) { Text(if (analysisLabel.startsWith("检测 BPM")) "使用分析谱进入舞会" else "使用演示谱进入舞会", color = Night, fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp) }
         Spacer(Modifier.weight(1f))
         Text("节奏 · 舞步 · 默契", color = Color(0xFF77758F), fontSize = 11.sp, letterSpacing = 3.sp)
     }
