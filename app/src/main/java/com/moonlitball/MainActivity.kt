@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -19,6 +20,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -290,46 +295,48 @@ private fun DanceScreen(
         Box(
             Modifier.fillMaxWidth().weight(1f)
                 .background(Brush.verticalGradient(listOf(Color(0xFF29234D), Panel, Color(0xFF101329))), RoundedCornerShape(24.dp))
-                .border(1.dp, Color(0xFF5D527C), RoundedCornerShape(24.dp)),
-            contentAlignment = Alignment.Center
+                .border(1.dp, Color(0xFF5D527C), RoundedCornerShape(24.dp))
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("✦", color = Gold, fontSize = 26.sp)
-                Text("双人共舞", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Light)
-                Text("PARTNER DANCE", color = Lavender, fontSize = 9.sp, letterSpacing = 4.sp)
-                Spacer(Modifier.height(20.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            RhythmTrack(
+                notes = state.activeNotes,
+                positionMs = player.currentPosition,
+                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp)
+            )
+            Column(
+                Modifier.align(Alignment.TopCenter).padding(top = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("✦  月光舞池  ✦", color = Gold, fontSize = 13.sp, letterSpacing = 3.sp)
+                Text("双人共舞", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Light)
+            }
+            Column(
+                Modifier.align(Alignment.Center).padding(top = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Dancer("你", isPlaying)
-                    Text("✧", color = Gold, fontSize = 28.sp)
+                    Text("✧", color = Gold, fontSize = 24.sp)
                     Dancer("舞伴", !isPlaying)
                 }
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(12.dp))
                 Text(
-                    state.lastJudgement?.displayName() ?: if (isPlaying) "准备跟拍" else "已暂停",
+                    state.lastJudgement?.displayName() ?: if (isPlaying) "跟随节拍" else "已暂停",
                     color = state.lastJudgement?.displayColor() ?: Gold,
-                    fontSize = 22.sp, fontWeight = FontWeight.Bold
+                    fontSize = 20.sp, fontWeight = FontWeight.Bold
                 )
                 Text(
-                    lastOffset?.let { "偏差 ${if (it > 0) "+" else ""}${it} ms" } ?: "判定窗口：±55 / ±110 / ±180 ms",
+                    lastOffset?.let { "偏差 ${if (it > 0) "+" else ""}${it} ms" } ?: "在底部判定线上完成舞步",
                     color = Muted, fontSize = 10.sp
                 )
-                Spacer(Modifier.height(18.dp))
-                Text("下一舞步", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
-                Text(
-                    state.nextNote?.lane?.label ?: "完成",
-                    color = Lavender, fontSize = 42.sp, fontWeight = FontWeight.Bold
-                )
-                Text(
-                    state.nextNote?.let { "还有 ${(it.timeMs - player.currentPosition).coerceAtLeast(0)} ms" } ?: "本段谱面已结束",
-                    color = Muted, fontSize = 11.sp
-                )
-                Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    state.activeNotes.take(5).forEach { note ->
-                        Box(
-                            Modifier.size(30.dp).background(Color(0xFF39345F), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) { Text(note.lane.label, color = Color.White, fontSize = 12.sp) }
+            }
+            Row(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                DanceLane.values().forEach { lane ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(lane.label, color = Lavender, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text("────────", color = Color(0xFF777091), fontSize = 8.sp)
                     }
                 }
             }
@@ -371,6 +378,69 @@ private fun Judgement.displayColor(): Color = when (this) {
     Judgement.GREAT -> Lavender
     Judgement.GOOD -> Color(0xFF8ED8C1)
     Judgement.MISS -> Color(0xFFFF7E91)
+}
+
+@Composable
+private fun RhythmTrack(
+    notes: List<ChartNote>,
+    positionMs: Long,
+    modifier: Modifier = Modifier
+) {
+    val laneColors = listOf(
+        Color(0xFFB8A7F5), Color(0xFF8ED8C1),
+        Color(0xFFFFD58A), Color(0xFFFF9EBA)
+    )
+    Canvas(modifier) {
+        val laneWidth = size.width / 4f
+        val hitY = size.height * 0.82f
+        val travelMs = 2200f
+        for (index in 0..4) {
+            val x = laneWidth * index
+            drawLine(
+                color = Color(0x447F79A8),
+                start = androidx.compose.ui.geometry.Offset(x, 0f),
+                end = androidx.compose.ui.geometry.Offset(x, size.height),
+                strokeWidth = 1.dp.toPx()
+            )
+        }
+        drawLine(
+            color = Gold.copy(alpha = 0.9f),
+            start = androidx.compose.ui.geometry.Offset(0f, hitY),
+            end = androidx.compose.ui.geometry.Offset(size.width, hitY),
+            strokeWidth = 3.dp.toPx()
+        )
+        for (index in 0..3) {
+            val centerX = laneWidth * (index + 0.5f)
+            drawCircle(
+                color = laneColors[index].copy(alpha = 0.16f),
+                radius = 20.dp.toPx(),
+                center = androidx.compose.ui.geometry.Offset(centerX, hitY)
+            )
+        }
+        notes.forEach { note ->
+            val laneIndex = note.lane.ordinal
+            val remaining = (note.timeMs - positionMs).toFloat()
+            if (remaining in -180f..2200f) {
+                val progress = 1f - (remaining / travelMs)
+                val y = hitY - progress * hitY
+                val x = laneWidth * (laneIndex + 0.5f)
+                val color = laneColors[laneIndex]
+                drawCircle(color.copy(alpha = 0.18f), 19.dp.toPx(), androidx.compose.ui.geometry.Offset(x, y))
+                drawCircle(color, 12.dp.toPx(), androidx.compose.ui.geometry.Offset(x, y))
+                drawCircle(Color.White.copy(alpha = 0.9f), 12.dp.toPx(), androidx.compose.ui.geometry.Offset(x, y), style = Stroke(1.5.dp.toPx()))
+                drawIntoCanvas { canvas ->
+                    val paint = android.graphics.Paint().apply {
+                        this.color = Color(0xFF17152F).toArgb()
+                        textSize = 12.sp.toPx()
+                        textAlign = android.graphics.Paint.Align.CENTER
+                        typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+                        isAntiAlias = true
+                    }
+                    canvas.nativeCanvas.drawText(note.lane.label, x, y + paint.textSize * 0.36f, paint)
+                }
+            }
+        }
+    }
 }
 
 @Composable
