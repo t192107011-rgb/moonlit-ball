@@ -18,6 +18,12 @@ class BeatAnalyzerTest {
         assertEquals(1000L, result.beatTimesMs.first())
     }
 
+    @Test fun extendsDetectedTempoAcrossFullSongDuration() {
+        val analysis = BeatAnalysis(120, 0.9f, listOf(1000, 1500, 2000))
+        val chart = BeatAnalyzer.createChart(analysis, durationMs = 3000)
+        assertEquals(listOf(1000L, 1500L, 2000L, 2500L), chart.map { it.timeMs })
+    }
+
     @Test fun convertsDetectedBeatsIntoAlternatingDanceLanes() {
         val analysis = BeatAnalysis(120, 0.9f, listOf(500, 1000, 1500, 2000))
         val chart = BeatAnalyzer.createChart(analysis)
