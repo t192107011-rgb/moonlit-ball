@@ -12,7 +12,7 @@ class BeatAnalyzerTest {
             envelope[time] = 1f
         }
         val result = BeatAnalyzer.analyze(envelope, hopMs)
-        assertEquals(120, result.bpm, 2)
+        assertTrue(kotlin.math.abs(result.bpm - 120) <= 2)
         assertTrue(result.confidence > 0.5f)
         assertTrue(result.beatTimesMs.size > 20)
         assertEquals(1000L, result.beatTimesMs.first())
