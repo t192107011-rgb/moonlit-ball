@@ -19,7 +19,7 @@ class RhythmEngineTest {
         val state = game.snapshot(1040)
         assertEquals(1, state.combo)
         assertEquals(1, state.perfect)
-        assertEquals(100f, state.accuracy)
+        assertEquals(100f, state.accuracy, 0.001f)
     }
 
     @Test fun judgesGreatAndGoodAtTheirBoundaries() {
