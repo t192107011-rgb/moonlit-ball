@@ -25,6 +25,11 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import com.moonlitball.rhythm.DanceLane
+import com.moonlitball.rhythm.Judgement
+import com.moonlitball.rhythm.RhythmEngine
+import com.moonlitball.rhythm.RhythmSnapshot
+import com.moonlitball.rhythm.createDemoChart
 import kotlinx.coroutines.delay
 
 private val Night = Color(0xFF090B1B)
@@ -56,9 +61,7 @@ private fun MoonlitApp() {
     var duration by remember { mutableStateOf(0L) }
     var position by remember { mutableStateOf(0L) }
     var screen by remember { mutableStateOf("home") }
-    var score by remember { mutableStateOf(0) }
-    var combo by remember { mutableStateOf(0) }
-    var beatFlash by remember { mutableStateOf(false) }
+    var engine by remember { mutableStateOf(RhythmEngine(createDemoChart())) }
 
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -71,7 +74,6 @@ private fun MoonlitApp() {
             songName = uri.lastPathSegment?.substringAfterLast('/') ?: "已导入舞曲"
             player.setMediaItem(MediaItem.fromUri(uri))
             player.prepare()
-            isPlaying = false
         }
     }
 
@@ -92,16 +94,8 @@ private fun MoonlitApp() {
     LaunchedEffect(player) {
         while (true) {
             position = player.currentPosition.coerceAtLeast(0L)
-            delay(100)
+            delay(50)
         }
-    }
-    LaunchedEffect(screen, isPlaying) {
-        if (screen == "dance" && isPlaying) {
-            while (true) {
-                beatFlash = !beatFlash
-                delay(500)
-            }
-        } else beatFlash = false
     }
 
     MaterialTheme {
@@ -111,9 +105,11 @@ private fun MoonlitApp() {
             )) {
                 if (screen == "dance") {
                     DanceScreen(
-                        songName, isPlaying, beatFlash, score, combo,
+                        songName = songName,
+                        player = player,
+                        isPlaying = isPlaying,
+                        engine = engine,
                         onBack = { player.pause(); screen = "home" },
-                        onTap = { if (isPlaying) { score += 100; combo += 1 } },
                         onPause = { if (player.isPlaying) player.pause() else player.play() }
                     )
                 } else {
@@ -123,8 +119,10 @@ private fun MoonlitApp() {
                         onPlay = { if (player.isPlaying) player.pause() else player.play() },
                         onStartDance = {
                             if (songUri != null) {
-                                score = 0; combo = 0; screen = "dance"
-                                player.seekTo(0); player.play()
+                                engine = RhythmEngine(createDemoChart())
+                                screen = "dance"
+                                player.seekTo(0)
+                                player.play()
                             }
                         }
                     )
@@ -184,84 +182,173 @@ private fun HomeScreen(
 
 @Composable
 private fun DanceScreen(
-    songName: String, isPlaying: Boolean, beatFlash: Boolean, score: Int, combo: Int,
-    onBack: () -> Unit, onTap: () -> Unit, onPause: () -> Unit
+    songName: String,
+    player: ExoPlayer,
+    isPlaying: Boolean,
+    engine: RhythmEngine,
+    onBack: () -> Unit,
+    onPause: () -> Unit
 ) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    var state by remember(engine) { mutableStateOf(engine.snapshot(player.currentPosition)) }
+    var lastOffset by remember { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(engine, isPlaying) {
+        while (isPlaying) {
+            state = engine.advance(player.currentPosition)
+            delay(16)
+        }
+    }
+
+    fun press(lane: DanceLane) {
+        if (!isPlaying) return
+        val result = engine.hit(lane, player.currentPosition)
+        lastOffset = result.offsetMs
+        state = engine.snapshot(player.currentPosition)
+        if (result.noteId == null) {
+            // An off-beat tap gives immediate MISS feedback without consuming a chart note.
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = onBack, colors = ButtonDefaults.buttonColors(containerColor = Panel)) { Text("离开", color = Color.White) }
-            Text("月光圆舞曲", color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            Button(onClick = onPause, colors = ButtonDefaults.buttonColors(containerColor = Panel)) { Text(if (isPlaying) "暂停" else "继续", color = Color.White) }
+            TextButton(onClick = onBack) { Text("离开", color = Muted) }
+            Text("月下舞会", color = Gold, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            TextButton(onClick = onPause) { Text(if (isPlaying) "暂停" else "继续", color = Muted) }
+        }
+        Text(songName, color = Muted, fontSize = 10.sp, maxLines = 1)
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Stat("SCORE", state.score.toString())
+            Stat("COMBO", state.combo.toString())
+            Stat("ACCURACY", "${"%.1f".format(state.accuracy)}%")
         }
         Spacer(Modifier.height(12.dp))
-        Text(songName, color = Muted, fontSize = 11.sp, maxLines = 1)
-        Spacer(Modifier.height(16.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            Stat("SCORE", score.toString()); Stat("COMBO", combo.toString()); Stat("RANK", if (score > 5000) "A" else "—")
-        }
-        Spacer(Modifier.height(20.dp))
         Box(
             Modifier.fillMaxWidth().weight(1f)
-                .background(Brush.verticalGradient(listOf(Color(0xFF29234D), Panel, Color(0xFF101329))), RoundedCornerShape(26.dp))
-                .border(1.dp, Color(0xFF5D527C), RoundedCornerShape(26.dp)),
+                .background(Brush.verticalGradient(listOf(Color(0xFF29234D), Panel, Color(0xFF101329))), RoundedCornerShape(24.dp))
+                .border(1.dp, Color(0xFF5D527C), RoundedCornerShape(24.dp)),
             contentAlignment = Alignment.Center
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("✦", color = Gold, fontSize = 30.sp)
-                Text("双人共舞", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Light)
-                Text("PARTNER DANCE", color = Lavender, fontSize = 10.sp, letterSpacing = 4.sp)
-                Spacer(Modifier.height(28.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Dancer("你", beatFlash); Text("✧", color = Gold, fontSize = 30.sp); Dancer("舞伴", !beatFlash)
+                Text("✦", color = Gold, fontSize = 26.sp)
+                Text("双人共舞", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Light)
+                Text("PARTNER DANCE", color = Lavender, fontSize = 9.sp, letterSpacing = 4.sp)
+                Spacer(Modifier.height(20.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Dancer("你", isPlaying)
+                    Text("✧", color = Gold, fontSize = 28.sp)
+                    Dancer("舞伴", !isPlaying)
                 }
-                Spacer(Modifier.height(24.dp))
-                Text(if (isPlaying) "跟随节拍，点击下方舞步" else "已暂停", color = Gold, fontSize = 13.sp)
+                Spacer(Modifier.height(18.dp))
+                Text(
+                    state.lastJudgement?.displayName() ?: if (isPlaying) "准备跟拍" else "已暂停",
+                    color = state.lastJudgement?.displayColor() ?: Gold,
+                    fontSize = 22.sp, fontWeight = FontWeight.Bold
+                )
+                Text(
+                    lastOffset?.let { "偏差 ${if (it > 0) "+" else ""}${it} ms" } ?: "判定窗口：±55 / ±110 / ±180 ms",
+                    color = Muted, fontSize = 10.sp
+                )
+                Spacer(Modifier.height(18.dp))
+                Text("下一舞步", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
+                Text(
+                    state.nextNote?.lane?.label ?: "完成",
+                    color = Lavender, fontSize = 42.sp, fontWeight = FontWeight.Bold
+                )
+                Text(
+                    state.nextNote?.let { "还有 ${(it.timeMs - player.currentPosition).coerceAtLeast(0)} ms" } ?: "本段谱面已结束",
+                    color = Muted, fontSize = 11.sp
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    state.activeNotes.take(5).forEach { note ->
+                        Box(
+                            Modifier.size(30.dp).background(Color(0xFF39345F), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) { Text(note.lane.label, color = Color.White, fontSize = 12.sp) }
+                    }
+                }
             }
         }
-        Spacer(Modifier.height(18.dp))
-        Text("节奏输入", color = Muted, fontSize = 11.sp, letterSpacing = 3.sp)
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf("左", "下", "上", "右").forEach { label ->
+        Spacer(Modifier.height(12.dp))
+        Text("按谱面提示输入舞步", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DanceLane.values().forEach { lane ->
                 Button(
-                    onClick = onTap, enabled = isPlaying,
-                    modifier = Modifier.weight(1f).height(64.dp), shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF39345F), disabledContainerColor = Panel)
-                ) { Text(label, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                    onClick = { press(lane) }, enabled = isPlaying,
+                    modifier = Modifier.weight(1f).height(66.dp),
+                    shape = RoundedCornerShape(13.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF39345F),
+                        disabledContainerColor = Panel
+                    )
+                ) {
+                    Text(lane.label, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text("基础操作原型：正式谱面判定与舞步动画将在后续迭代接入", color = Color(0xFF77758F), fontSize = 10.sp, textAlign = TextAlign.Center)
+        Text(
+            "PERFECT ${state.perfect}   GREAT ${state.great}   GOOD ${state.good}   MISS ${state.miss}",
+            color = Muted, fontSize = 10.sp, textAlign = TextAlign.Center
+        )
     }
+}
+
+private fun Judgement.displayName(): String = when (this) {
+    Judgement.PERFECT -> "PERFECT"
+    Judgement.GREAT -> "GREAT"
+    Judgement.GOOD -> "GOOD"
+    Judgement.MISS -> "MISS"
+}
+private fun Judgement.displayColor(): Color = when (this) {
+    Judgement.PERFECT -> Color(0xFFFFE5A3)
+    Judgement.GREAT -> Lavender
+    Judgement.GOOD -> Color(0xFF8ED8C1)
+    Judgement.MISS -> Color(0xFFFF7E91)
 }
 
 @Composable
 private fun BallroomEmblem() {
     Box(Modifier.size(190.dp).border(1.dp, Color(0xFF6E5D8D), CircleShape).padding(12.dp).border(1.dp, Color(0xFFB49A70), CircleShape), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("✧", color = Gold, fontSize = 36.sp); Text("☾", color = Lavender, fontSize = 62.sp); Text("✦  ✦  ✦", color = Gold, fontSize = 14.sp)
+            Text("✧", color = Gold, fontSize = 36.sp)
+            Text("☾", color = Lavender, fontSize = 62.sp)
+            Text("✦  ✦  ✦", color = Gold, fontSize = 14.sp)
         }
     }
 }
 @Composable
 private fun Dancer(label: String, glow: Boolean) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(88.dp).background(if (glow) Color(0xFF66558E) else Color(0xFF3B426B), CircleShape).border(2.dp, if (glow) Gold else Lavender, CircleShape), contentAlignment = Alignment.Center) {
-            Text("♟", color = Color.White, fontSize = 44.sp)
-        }
-        Spacer(Modifier.height(8.dp)); Text(label, color = Color.White, fontSize = 12.sp)
+        Box(
+            Modifier.size(82.dp)
+                .background(if (glow) Color(0xFF66558E) else Color(0xFF3B426B), CircleShape)
+                .border(2.dp, if (glow) Gold else Lavender, CircleShape),
+            contentAlignment = Alignment.Center
+        ) { Text("♟", color = Color.White, fontSize = 42.sp) }
+        Spacer(Modifier.height(6.dp))
+        Text(label, color = Color.White, fontSize = 11.sp)
     }
 }
 @Composable
 private fun Stat(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, color = Muted, fontSize = 9.sp, letterSpacing = 2.sp)
-        Text(value, color = Gold, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = Muted, fontSize = 8.sp, letterSpacing = 1.sp)
+        Text(value, color = Gold, fontSize = 19.sp, fontWeight = FontWeight.Bold)
     }
 }
 @Composable
 private fun CardPanel(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(20.dp)).border(1.dp, Color(0xFF383451), RoundedCornerShape(20.dp)).padding(18.dp), content = content)
+    Column(
+        Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(20.dp))
+            .border(1.dp, Color(0xFF383451), RoundedCornerShape(20.dp)).padding(18.dp),
+        content = content
+    )
 }
 private fun formatTime(ms: Long): String {
     val seconds = (ms / 1000).coerceAtLeast(0)
