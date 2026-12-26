@@ -67,7 +67,7 @@ class RhythmEngine(
     @Synchronized
     fun hit(lane: DanceLane, mediaPositionMs: Long): HitResult {
         val candidate = chart.asSequence()
-            .filter { it.id !in resolved && it.lane == lane }
+            .filter { it.id !in resolved }
             .map { it to (mediaPositionMs - it.timeMs) }
             .filter { kotlin.math.abs(it.second) <= goodWindowMs }
             .minByOrNull { kotlin.math.abs(it.second) }
@@ -77,13 +77,18 @@ class RhythmEngine(
         }
 
         val (note, offset) = candidate
+        resolved += note.id
+        if (note.lane != lane) {
+            apply(Judgement.MISS)
+            return HitResult(note.id, Judgement.MISS, offset)
+        }
+
         val distance = kotlin.math.abs(offset)
         val judgement = when {
             distance <= perfectWindowMs -> Judgement.PERFECT
             distance <= greatWindowMs -> Judgement.GREAT
             else -> Judgement.GOOD
         }
-        resolved += note.id
         apply(judgement)
         return HitResult(note.id, judgement, offset)
     }
