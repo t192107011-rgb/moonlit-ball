@@ -68,6 +68,7 @@ private fun MoonlitApp() {
     var analyzedChart by remember { mutableStateOf<List<ChartNote>?>(null) }
     var analysisLabel by remember { mutableStateOf("尚未分析节拍") }
     var isAnalyzing by remember { mutableStateOf(false) }
+    var calibrationOffsetMs by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
 
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -124,6 +125,8 @@ private fun MoonlitApp() {
                 } else {
                     HomeScreen(
                         songName, isPlaying, position, duration, songUri != null,
+                        calibrationOffsetMs = calibrationOffsetMs,
+                        onCalibrationOffsetChange = { calibrationOffsetMs = it },
                         onImport = { audioPicker.launch(arrayOf("audio/*")) },
                         onPlay = { if (player.isPlaying) player.pause() else player.play() },
                         onAnalyze = {
@@ -148,7 +151,11 @@ private fun MoonlitApp() {
                         isAnalyzing = isAnalyzing,
                         onStartDance = {
                             if (songUri != null) {
-                                engine = RhythmEngine(analyzedChart ?: createDemoChart())
+                                val sourceChart = analyzedChart ?: createDemoChart()
+                                val calibratedChart = sourceChart.map {
+                                    it.copy(timeMs = (it.timeMs + calibrationOffsetMs).coerceAtLeast(0L))
+                                }
+                                engine = RhythmEngine(calibratedChart)
                                 screen = "dance"
                                 player.seekTo(0)
                                 player.play()
@@ -164,6 +171,7 @@ private fun MoonlitApp() {
 @Composable
 private fun HomeScreen(
     songName: String, isPlaying: Boolean, position: Long, duration: Long, hasSong: Boolean,
+    calibrationOffsetMs: Int, onCalibrationOffsetChange: (Int) -> Unit,
     onImport: () -> Unit, onPlay: () -> Unit, onAnalyze: () -> Unit,
     analysisLabel: String, isAnalyzing: Boolean, onStartDance: () -> Unit
 ) {
@@ -207,7 +215,20 @@ private fun HomeScreen(
         ) { Text(if (isAnalyzing) "正在分析…" else "分析歌曲节拍") }
         Spacer(Modifier.height(6.dp))
         Text(analysisLabel, color = if (analysisLabel.startsWith("分析失败")) Color(0xFFFF8B9A) else Muted, fontSize = 10.sp, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("判定偏移", color = Gold, fontSize = 11.sp)
+            Text("${if (calibrationOffsetMs > 0) "+" else ""}${calibrationOffsetMs} ms", color = Color.White, fontSize = 11.sp)
+        }
+        Slider(
+            value = calibrationOffsetMs.toFloat(),
+            onValueChange = { onCalibrationOffsetChange(it.toInt()) },
+            valueRange = -200f..200f,
+            steps = 15,
+            modifier = Modifier.fillMaxWidth().height(28.dp)
+        )
+        Text("正值延后拍点，负值提前拍点", color = Muted, fontSize = 9.sp)
+        Spacer(Modifier.height(8.dp))
         Button(
             onClick = onStartDance, enabled = hasSong && !isAnalyzing,
             modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp),
