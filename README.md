@@ -10,7 +10,8 @@
 - 节奏判定基于播放器媒体时间轴：PERFECT / GREAT / GOOD / MISS。
 - 统计分数、连击、最高连击、准确率，并自动结算漏按。
 - 本地音频节拍分析：通过 Android MediaExtractor / MediaCodec 解码 PCM，提取短时 RMS 能量包络，估计 BPM 与节拍网格。
-- 分析谱可直接用于舞会；分析失败时仍可选择演示谱。
+- 分析谱可直接用于舞会，并按音频元数据延伸至整首歌曲时长；分析失败时仍可选择演示谱。
+- 提供 -200 ms 至 +200 ms 的判定偏移校准滑杆，可提前或延后整张谱面。
 - GitHub Actions 自动执行单元测试并构建 Debug APK。
 
 ## 当前限制
@@ -29,7 +30,7 @@ gradle testDebugUnitTest assembleDebug
 ```
 
 ## 下一阶段
-1. 加入可编辑 BPM、拍点偏移和谱面编辑器。
+1. 加入可编辑 BPM、逐拍编辑和谱面编辑器。
 2. 增加判定偏移校准与节奏轨道动画。
 3. 实现舞伴动作、舞会场景和成绩记录。
 4. 在多种 Android 设备上验证 FLAC、WAV、MP3、AAC、OGG 的导入、解码与播放。
