@@ -1,0 +1,55 @@
+package com.moonlitball.rhythm
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Test
+
+class RhythmEngineTest {
+    private fun engine() = RhythmEngine(
+        listOf(
+            ChartNote(1, 1000, DanceLane.LEFT),
+            ChartNote(2, 2000, DanceLane.RIGHT)
+        )
+    )
+
+    @Test fun judgesPerfectAndTracksCombo() {
+        val game = engine()
+        val result = game.hit(DanceLane.LEFT, 1040)
+        assertEquals(Judgement.PERFECT, result.judgement)
+        val state = game.snapshot(1040)
+        assertEquals(1, state.combo)
+        assertEquals(1, state.perfect)
+        assertEquals(100f, state.accuracy)
+    }
+
+    @Test fun judgesGreatAndGoodAtTheirBoundaries() {
+        val game = RhythmEngine(
+            listOf(ChartNote(1, 1000, DanceLane.LEFT), ChartNote(2, 2000, DanceLane.DOWN))
+        )
+        assertEquals(Judgement.GREAT, game.hit(DanceLane.LEFT, 1080).judgement)
+        assertEquals(Judgement.GOOD, game.hit(DanceLane.DOWN, 2170).judgement)
+    }
+
+    @Test fun expiresMissAndResetsCombo() {
+        val game = engine()
+        game.hit(DanceLane.LEFT, 1000)
+        val state = game.advance(2181)
+        assertEquals(0, state.combo)
+        assertEquals(1, state.miss)
+        assertEquals(1, state.maxCombo)
+    }
+
+    @Test fun wrongLaneDoesNotConsumeUpcomingNote() {
+        val game = engine()
+        val miss = game.hit(DanceLane.RIGHT, 1000)
+        assertEquals(null, miss.noteId)
+        val next = game.snapshot(1000).nextNote
+        assertNotNull(next)
+        assertEquals(1, next!!.id)
+    }
+
+    @Test fun demoChartUsesBeatIntervals() {
+        val notes = createDemoChart(bpm = 120, noteCount = 3)
+        assertEquals(listOf(2000L, 2500L, 3000L), notes.map { it.timeMs })
+    }
+}
