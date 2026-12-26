@@ -39,13 +39,14 @@ class RhythmEngineTest {
         assertEquals(1, state.maxCombo)
     }
 
-    @Test fun wrongLaneDoesNotConsumeUpcomingNote() {
+    @Test fun wrongLaneConsumesTheBeatAsMiss() {
         val game = engine()
         val miss = game.hit(DanceLane.RIGHT, 1000)
-        assertEquals(null, miss.noteId)
-        val next = game.snapshot(1000).nextNote
-        assertNotNull(next)
-        assertEquals(1, next!!.id)
+        assertEquals(1, miss.noteId)
+        assertEquals(Judgement.MISS, miss.judgement)
+        val state = game.snapshot(1000)
+        assertEquals(1, state.miss)
+        assertEquals(2, state.nextNote!!.id)
     }
 
     @Test fun demoChartUsesBeatIntervals() {
