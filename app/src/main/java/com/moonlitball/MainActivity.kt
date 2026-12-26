@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -176,7 +177,7 @@ private fun HomeScreen(
     analysisLabel: String, isAnalyzing: Boolean, onStartDance: () -> Unit
 ) {
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 28.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text("MOONLIT BALL", color = Gold, fontSize = 12.sp, letterSpacing = 5.sp, fontWeight = FontWeight.Bold)
@@ -234,7 +235,7 @@ private fun HomeScreen(
             modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Gold, disabledContainerColor = Color(0xFF514B42))
         ) { Text(if (analysisLabel.startsWith("检测 BPM")) "使用分析谱进入舞会" else "使用演示谱进入舞会", color = Night, fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp) }
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(18.dp))
         Text("节奏 · 舞步 · 默契", color = Color(0xFF77758F), fontSize = 11.sp, letterSpacing = 3.sp)
     }
 }
