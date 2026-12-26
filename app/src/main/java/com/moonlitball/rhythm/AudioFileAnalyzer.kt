@@ -47,6 +47,9 @@ suspend fun analyzeAudioFile(
         require(audioTrack >= 0 && audioFormat != null) { "No supported audio track found" }
 
         val mime = audioFormat.getString(MediaFormat.KEY_MIME)!!
+        val trackDurationMs = if (audioFormat.containsKey(MediaFormat.KEY_DURATION)) {
+            (audioFormat.getLong(MediaFormat.KEY_DURATION) / 1000L).coerceAtLeast(0L)
+        } else 0L
         extractor.selectTrack(audioTrack)
         codec = MediaCodec.createDecoderByType(mime)
         codec.configure(audioFormat, null, null, 0)
@@ -142,7 +145,10 @@ suspend fun analyzeAudioFile(
         require(envelope.size >= 32) { "Audio is too short to analyze" }
         val hopMs = framesPerBlock * 1000.0 / sampleRate
         val beatAnalysis = BeatAnalyzer.analyze(envelope, hopMs)
-        AudioTrackAnalysis(beatAnalysis, BeatAnalyzer.createChart(beatAnalysis))
+        AudioTrackAnalysis(
+            beatAnalysis,
+            BeatAnalyzer.createChart(beatAnalysis, trackDurationMs.takeIf { it > 0L })
+        )
     } finally {
         try { codec?.stop() } catch (_: IllegalStateException) { }
         codec?.release()
