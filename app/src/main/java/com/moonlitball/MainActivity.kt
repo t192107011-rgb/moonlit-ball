@@ -105,6 +105,10 @@ private fun MoonlitApp() {
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) duration = player.duration.coerceAtLeast(0L)
+                if (state == Player.STATE_ENDED) {
+                    engine.finish()
+                    isPlaying = false
+                }
             }
         }
         player.addListener(listener)
@@ -265,9 +269,13 @@ private fun DanceScreen(
     var lastOffset by remember { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(engine, isPlaying) {
-        while (isPlaying) {
-            state = engine.advance(player.currentPosition)
-            delay(16)
+        if (!isPlaying) {
+            state = engine.snapshot(player.currentPosition)
+        } else {
+            while (isPlaying) {
+                state = engine.advance(player.currentPosition)
+                delay(16)
+            }
         }
     }
 
@@ -348,12 +356,20 @@ private fun DanceScreen(
             }
         }
         Spacer(Modifier.height(12.dp))
-        Text("按谱面提示输入舞步", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
+        if (state.finished) {
+            Text(
+                "舞会结束 · ${state.score} 分 · 最高连击 ${state.maxCombo}",
+                color = Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+        } else {
+            Text("按谱面提示输入舞步", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
+        }
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DanceLane.values().forEach { lane ->
                 Button(
-                    onClick = { press(lane) }, enabled = isPlaying,
+                    onClick = { press(lane) }, enabled = isPlaying && !state.finished,
                     modifier = Modifier.weight(1f).height(66.dp),
                     shape = RoundedCornerShape(13.dp),
                     colors = ButtonDefaults.buttonColors(
