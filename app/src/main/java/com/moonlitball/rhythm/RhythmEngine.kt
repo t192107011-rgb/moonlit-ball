@@ -85,7 +85,23 @@ class RhythmEngine(
             apply(Judgement.MISS)
             return HitResult(note.id, Judgement.MISS, offset)
         }
+        return judge(note, offset)
+    }
 
+    /** Point-touch input: the tapped on-screen cue identifies the note; timing determines the grade. */
+    @Synchronized
+    fun tap(noteId: Int, mediaPositionMs: Long): HitResult {
+        val note = chart.firstOrNull { it.id == noteId && it.id !in resolved }
+            ?: return HitResult(null, Judgement.MISS, null)
+        val offset = mediaPositionMs - note.timeMs
+        if (kotlin.math.abs(offset) > goodWindowMs) {
+            return HitResult(null, Judgement.MISS, offset)
+        }
+        resolved += note.id
+        return judge(note, offset)
+    }
+
+    private fun judge(note: ChartNote, offset: Long): HitResult {
         val distance = kotlin.math.abs(offset)
         val judgement = when {
             distance <= perfectWindowMs -> Judgement.PERFECT
