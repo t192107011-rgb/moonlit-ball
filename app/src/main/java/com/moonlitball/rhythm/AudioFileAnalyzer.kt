@@ -12,7 +12,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import org.kc7bfi.jflac.FLACDecoder
+import org.jflac.FLACDecoder
 import org.kc7bfi.jflac.PCMProcessor
 import org.kc7bfi.jflac.metadata.StreamInfo
 import org.kc7bfi.jflac.util.ByteData
