@@ -12,6 +12,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -24,6 +29,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -455,9 +461,24 @@ private fun BallroomEmblem() {
 }
 @Composable
 private fun Dancer(label: String, glow: Boolean) {
+    val transition = rememberInfiniteTransition(label = "dance-sway")
+    val phase = if (label == "你") 0f else 180f
+    val sway by transition.animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 760, delayMillis = phase.toInt()),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "sway"
+    )
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.size(82.dp)
+                .graphicsLayer {
+                    rotationZ = sway * 5.5f
+                    translationY = kotlin.math.abs(sway) * -3.dp.toPx()
+                }
                 .background(if (glow) Color(0xFF66558E) else Color(0xFF3B426B), CircleShape)
                 .border(2.dp, if (glow) Gold else Lavender, CircleShape),
             contentAlignment = Alignment.Center
