@@ -8,6 +8,8 @@ enum class DanceLane(val label: String) {
     LEFT("左"), DOWN("下"), UP("上"), RIGHT("右")
 }
 
+enum class BeatAccent { NORMAL, KICK, SNARE, CYMBAL }
+
 enum class Judgement(val points: Int) {
     PERFECT(1000), GREAT(700), GOOD(400), MISS(0)
 }
@@ -15,7 +17,8 @@ enum class Judgement(val points: Int) {
 data class ChartNote(
     val id: Int,
     val timeMs: Long,
-    val lane: DanceLane
+    val lane: DanceLane,
+    val accent: BeatAccent = BeatAccent.NORMAL
 )
 
 data class HitResult(
