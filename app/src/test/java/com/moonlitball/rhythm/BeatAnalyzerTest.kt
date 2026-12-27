@@ -5,6 +5,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BeatAnalyzerTest {
+
+    @Test fun overlappingWindowCandidatesDoNotChainAcrossMultipleBeats() {
+        val candidates = listOf(
+            0L to 0.9, 200L to 0.9, 400L to 0.9,
+            500L to 0.9, 700L to 0.9, 900L to 0.9
+        )
+        val merged = BeatAnalyzer.mergeBeatCandidates(
+            candidates, 10.0, listOf(TempoSegment(0, 5_000, 120, 0.9f))
+        )
+        // A rolling "previous candidate" comparison chains all six candidates
+        // into one group; fixed cluster anchors preserve separate beat groups.
+        assertEquals(listOf(100L, 450L, 800L), merged)
+    }
+
     @Test fun estimatesTempoFromRegularPulseEnvelope() {
         val hopMs = 10.0
         val envelope = MutableList(2400) { 0.02f }
