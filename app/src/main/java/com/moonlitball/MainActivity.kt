@@ -466,11 +466,9 @@ private fun dancePoint(note: ChartNote): Pair<Float, Float> {
     // A fixed choreography cycle: targets progress through the ballroom instead
     // of jumping to a pseudo-random location derived from the lane hash.
     val points = listOf(
-        0.18f to 0.30f, 0.50f to 0.22f, 0.82f to 0.30f,
-        0.30f to 0.43f, 0.70f to 0.43f,
-        0.18f to 0.58f, 0.50f to 0.55f, 0.82f to 0.58f,
-        0.32f to 0.72f, 0.68f to 0.72f,
-        0.42f to 0.34f, 0.58f to 0.34f
+        0.18f to 0.28f, 0.50f to 0.22f, 0.82f to 0.28f,
+        0.24f to 0.48f, 0.76f to 0.48f,
+        0.18f to 0.68f, 0.50f to 0.62f, 0.82f to 0.68f
     )
     return points[Math.floorMod(note.id, points.size)]
 }
