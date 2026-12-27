@@ -94,6 +94,41 @@ class BeatAnalyzerTest {
         } catch (_: IllegalArgumentException) { }
     }
 
+    @Test fun classifiesBeatAccentsFromFrequencyBandDominance() {
+        val size = 2_400
+        val broadband = MutableList(size) { 0.01f }
+        val low = MutableList(size) { 0.001f }
+        val mid = MutableList(size) { 0.001f }
+        val high = MutableList(size) { 0.001f }
+        val expected = listOf(BeatAccent.KICK, BeatAccent.SNARE, BeatAccent.CYMBAL)
+        var beat = 100
+        var count = 0
+        while (beat < size) {
+            broadband[beat] = 1f
+            when (count % 3) {
+                0 -> low[beat] = 1f
+                1 -> mid[beat] = 1f
+                else -> high[beat] = 1f
+            }
+            beat += 50
+            count++
+        }
+        val result = BeatAnalyzer.analyze(
+            BeatFeatureEnvelope(broadband, low, mid, high), 10.0
+        )
+        assertTrue(result.beatAccents.containsAll(expected))
+    }
+
+    @Test fun chartMapsKickSnareAndCymbalToDistinctDanceLanes() {
+        val analysis = BeatAnalysis(
+            120, 0.9f, listOf(500L, 1000L, 1500L),
+            beatAccents = listOf(BeatAccent.KICK, BeatAccent.SNARE, BeatAccent.CYMBAL)
+        )
+        val chart = BeatAnalyzer.createChart(analysis)
+        assertEquals(listOf(DanceLane.DOWN, DanceLane.LEFT, DanceLane.RIGHT), chart.map { it.lane })
+        assertEquals(listOf(BeatAccent.KICK, BeatAccent.SNARE, BeatAccent.CYMBAL), chart.map { it.accent })
+    }
+
     @Test fun extendsDetectedTempoAcrossFullSongDuration() {
         val analysis = BeatAnalysis(120, 0.9f, listOf(1000, 1500, 2000))
         val chart = BeatAnalyzer.createChart(analysis, durationMs = 3000)
