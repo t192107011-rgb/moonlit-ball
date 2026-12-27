@@ -102,9 +102,11 @@ object BeatAnalyzer {
         val weights = floatArrayOf(0.20f, 0.40f, 0.25f, 0.15f)
         val scales = bands.map { band -> band.maxOrNull()?.coerceAtLeast(1e-6f) ?: 1e-6f }
         return List(size) { index ->
-            bands.indices.sumOf { band ->
-                (bands[band][index] / scales[band]).coerceIn(0f, 1f) * weights[band]
+            var combined = 0f
+            for (band in bands.indices) {
+                combined += (bands[band][index] / scales[band]).coerceIn(0f, 1f) * weights[band]
             }
+            combined
         }
     }
 
