@@ -33,6 +33,17 @@ class BeatAnalyzerTest {
         assertEquals(DanceLane.DOWN, chart.last().lane)
     }
 
+    @Test fun manualTempoCreatesFallbackChartForSongDuration() {
+        val chart = createManualChart(120, 5_000)
+        assertEquals(listOf(2_000L, 2_500L, 3_000L, 3_500L, 4_000L, 4_500L), chart.map { it.timeMs })
+        assertEquals(DanceLane.LEFT, chart.first().lane)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsManualTempoOutsideSupportedRange() {
+        createManualChart(300, 10_000)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsSilentEnvelope() {
         BeatAnalyzer.analyze(List(500) { 0f }, 10.0)
