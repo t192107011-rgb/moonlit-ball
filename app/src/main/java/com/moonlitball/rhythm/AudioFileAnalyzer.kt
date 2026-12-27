@@ -37,12 +37,26 @@ suspend fun analyzeAudioFile(
     analysisLimitMs: Long = 90_000L
 ): AudioTrackAnalysis = withContext(Dispatchers.IO) {
     require(analysisLimitMs in 15_000L..180_000L)
-    // Never trust the extension or MIME type alone: Ogg-FLAC and other containers
-    // may be named ".flac", but jFLAC only accepts native FLAC streams (fLaC).
+    // Stage the selected document exactly once. SAF providers may expose a remote,
+    // virtual, or non-repeatable stream; probing one stream and decoding a second can
+    // otherwise make the detected header differ from the bytes actually decoded.
+    val stagedAudio = java.io.File.createTempFile("moonlit-audio-", ".bin", context.cacheDir)
     val resolver = context.contentResolver
-    val hasNativeFlacSignature = runCatching {
-        resolver.openInputStream(uri)?.use(::hasNativeFlacStream) ?: false
-    }.getOrElse { error ->
+    try {
+        stageAudioDocument(resolver, uri, stagedAudio)
+    } catch (error: Exception) {
+        stagedAudio.delete()
+        throw AudioAnalysisException(
+            "读取音频文件",
+            error.message?.takeIf { it.isNotBlank() } ?: "无法复制所选音频到应用缓存。",
+            error
+        )
+    }
+
+    val hasNativeFlacSignature = try {
+        java.io.FileInputStream(stagedAudio).use(::hasNativeFlacStream)
+    } catch (error: Exception) {
+        stagedAudio.delete()
         throw AudioAnalysisException(
             "检查音频文件头",
             error.message?.takeIf { it.isNotBlank() } ?: "无法读取文件头。",
@@ -51,22 +65,24 @@ suspend fun analyzeAudioFile(
     }
     if (hasNativeFlacSignature) {
         return@withContext try {
-            analyzeFlacAudio(context, uri, analysisLimitMs)
+            analyzeFlacAudio(stagedAudio, analysisLimitMs)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
             throw AudioAnalysisException("FLAC 解码/节拍分析", detail, error)
+        } finally {
+            stagedAudio.delete()
         }
     }
 
     var extractor = MediaExtractor()
     var codec: MediaCodec? = null
-    var stagedCopy: java.io.File? = null
+    var stagedCopy: java.io.File? = stagedAudio
     var stage = "读取音频文件"
     try {
         stage = "读取音频文件"
-        extractor.setDataSource(context, uri, null)
+        extractor.setDataSource(stagedAudio.absolutePath)
 
         fun findAudioTrack(): Pair<Int, MediaFormat?> {
             for (index in 0 until extractor.trackCount) {
@@ -262,6 +278,17 @@ suspend fun analyzeAudioFile(
 
 
 
+private fun stageAudioDocument(
+    resolver: android.content.ContentResolver,
+    uri: Uri,
+    destination: java.io.File
+) {
+    val copied = resolver.openInputStream(uri)?.use { input ->
+        destination.outputStream().use { output -> input.copyTo(output) }
+    } ?: throw IllegalArgumentException("无法打开所选音频文件。")
+    require(copied > 0L) { "所选文件为空，无法分析。" }
+}
+
 /**
  * jFLAC accepts native FLAC streams beginning with "fLaC", optionally preceded
  * by a valid ID3v2 tag. File extensions and MIME types are deliberately ignored.
@@ -319,8 +346,7 @@ private fun hasNativeFlacStream(input: java.io.InputStream): Boolean {
  * PCM is streamed directly into the same feature and beat analysis pipeline.
  */
 private suspend fun analyzeFlacAudio(
-    context: Context,
-    uri: Uri,
+    file: java.io.File,
     analysisLimitMs: Long
 ): AudioTrackAnalysis {
     var sampleRate = 0
@@ -338,9 +364,7 @@ private suspend fun analyzeFlacAudio(
     var totalSamples = 0L
     val analysisJob = coroutineContext[Job]
 
-    val input = context.contentResolver.openInputStream(uri)
-        ?: throw IllegalArgumentException("无法打开所选 FLAC 文件。")
-    input.use { stream ->
+    java.io.FileInputStream(file).use { stream ->
         val decoder = FLACDecoder(stream)
         decoder.addPCMProcessor(object : PCMProcessor {
             override fun processStreamInfo(info: StreamInfo) {
