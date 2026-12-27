@@ -69,19 +69,13 @@ suspend fun analyzeAudioFile(
         var sampleRate = audioFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
         var channels = audioFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
         var pcmEncoding = AudioFormat.ENCODING_PCM_16BIT
-        var lowAlpha = (1.0 - kotlin.math.exp(-2.0 * Math.PI * 180.0 / sampleRate)).coerceIn(0.0, 1.0)
-        var midAlpha = (1.0 - kotlin.math.exp(-2.0 * Math.PI * 2_000.0 / sampleRate)).coerceIn(0.0, 1.0)
         var inputDone = false
         var outputDone = false
         var frameCount = 0L
         var blockFrames = 0
-        var blockEnergy = 0.0
-        var lowEnergy = 0.0
-        var midEnergy = 0.0
-        var highEnergy = 0.0
-        var lowState = 0.0
-        var midLowState = 0.0
         val framesPerBlock = 1024
+        var featureExtractor = FrequencyFeatureExtractor(sampleRate, framesPerBlock)
+        val sampleWindow = DoubleArray(framesPerBlock)
         val limitFrames = analysisLimitMs * sampleRate / 1000L
         val info = MediaCodec.BufferInfo()
         var lastProgressAt = SystemClock.elapsedRealtime()
@@ -120,8 +114,7 @@ suspend fun analyzeAudioFile(
                     sampleRate = outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                     channels = outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                     require(sampleRate > 0 && channels in 1..8) { "解码器返回了无效的采样率或声道数。" }
-                    lowAlpha = (1.0 - kotlin.math.exp(-2.0 * Math.PI * 180.0 / sampleRate)).coerceIn(0.0, 1.0)
-                    midAlpha = (1.0 - kotlin.math.exp(-2.0 * Math.PI * 2_000.0 / sampleRate)).coerceIn(0.0, 1.0)
+                    featureExtractor = FrequencyFeatureExtractor(sampleRate, framesPerBlock)
                     if (outputFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
                         pcmEncoding = outputFormat.getInteger(MediaFormat.KEY_PCM_ENCODING)
                     }
@@ -154,25 +147,15 @@ suspend fun analyzeAudioFile(
                                 }
                                 monoSample += value / channels
                             }
-                            lowState += lowAlpha * (monoSample - lowState)
-                            midLowState += midAlpha * (monoSample - midLowState)
-                            val midSample = midLowState - lowState
-                            val highSample = monoSample - midLowState
-                            blockEnergy += monoSample * monoSample
-                            lowEnergy += lowState * lowState
-                            midEnergy += midSample * midSample
-                            highEnergy += highSample * highSample
+                            sampleWindow[blockFrames] = monoSample
                             blockFrames++
                             frameCount++
                             if (blockFrames == framesPerBlock) {
-                                envelope += sqrt(blockEnergy / blockFrames).toFloat()
-                                lowEnvelope += sqrt(lowEnergy / blockFrames).toFloat()
-                                midEnvelope += sqrt(midEnergy / blockFrames).toFloat()
-                                highEnvelope += sqrt(highEnergy / blockFrames).toFloat()
-                                blockEnergy = 0.0
-                                lowEnergy = 0.0
-                                midEnergy = 0.0
-                                highEnergy = 0.0
+                                val feature = featureExtractor.analyze(sampleWindow)
+                                envelope += feature.broadband
+                                lowEnvelope += feature.low
+                                midEnvelope += feature.mid
+                                highEnvelope += feature.high
                                 blockFrames = 0
                             }
                         }
@@ -184,10 +167,12 @@ suspend fun analyzeAudioFile(
         }
 
         if (blockFrames > 0) {
-            envelope += sqrt(blockEnergy / blockFrames).toFloat()
-            lowEnvelope += sqrt(lowEnergy / blockFrames).toFloat()
-            midEnvelope += sqrt(midEnergy / blockFrames).toFloat()
-            highEnvelope += sqrt(highEnergy / blockFrames).toFloat()
+            sampleWindow.fill(0.0, blockFrames, framesPerBlock)
+            val feature = featureExtractor.analyze(sampleWindow)
+            envelope += feature.broadband
+            lowEnvelope += feature.low
+            midEnvelope += feature.mid
+            highEnvelope += feature.high
         }
         val minimumAnalysisFrames = (8_000.0 * sampleRate / (framesPerBlock * 1000.0)).toInt()
         require(envelope.size >= minimumAnalysisFrames) {
