@@ -8,6 +8,7 @@ import android.media.MediaFormat
 import android.os.SystemClock
 import android.net.Uri
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -266,7 +267,7 @@ private suspend fun analyzeFlacAudio(
     val midEnvelope = ArrayList<Float>()
     val highEnvelope = ArrayList<Float>()
     var totalSamples = 0L
-    val limitFrames = Long.MAX_VALUE
+    val analysisJob = coroutineContext[Job]
 
     val input = context.contentResolver.openInputStream(uri)
         ?: throw IllegalArgumentException("无法打开所选 FLAC 文件。")
@@ -288,7 +289,7 @@ private suspend fun analyzeFlacAudio(
             }
 
             override fun processPCM(pcm: ByteData) {
-                coroutineContext.ensureActive()
+                analysisJob?.ensureActive()
                 val extractor = featureExtractor
                     ?: throw IllegalStateException("FLAC 缺少 StreamInfo 元数据。")
                 val bytesPerSample = bitsPerSample / 8
@@ -301,7 +302,11 @@ private suspend fun analyzeFlacAudio(
                     var mono = 0.0
                     repeat(channels) {
                         val value = when (bitsPerSample) {
-                            8 -> ((data[offset].toInt() and 0xff) - 128) / 128.0.also { offset += 1 }
+                            8 -> {
+                                val value = ((data[offset].toInt() and 0xff) - 128) / 128.0
+                                offset++
+                                value
+                            }
                             16 -> {
                                 val raw = (data[offset].toInt() and 0xff) or
                                     (data[offset + 1].toInt() shl 8)
