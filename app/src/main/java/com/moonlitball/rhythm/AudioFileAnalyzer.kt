@@ -69,6 +69,8 @@ suspend fun analyzeAudioFile(
         var sampleRate = audioFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
         var channels = audioFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
         var pcmEncoding = AudioFormat.ENCODING_PCM_16BIT
+        var lowAlpha = (1.0 - kotlin.math.exp(-2.0 * Math.PI * 180.0 / sampleRate)).coerceIn(0.0, 1.0)
+        var midAlpha = (1.0 - kotlin.math.exp(-2.0 * Math.PI * 2_000.0 / sampleRate)).coerceIn(0.0, 1.0)
         var inputDone = false
         var outputDone = false
         var frameCount = 0L
@@ -79,8 +81,6 @@ suspend fun analyzeAudioFile(
         var highEnergy = 0.0
         var lowState = 0.0
         var midLowState = 0.0
-        var lowAlpha = 0.0
-        var midAlpha = 0.0
         val framesPerBlock = 1024
         val limitFrames = analysisLimitMs * sampleRate / 1000L
         val info = MediaCodec.BufferInfo()
