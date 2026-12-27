@@ -59,6 +59,32 @@ class BeatAnalyzerTest {
         assertEquals(listOf(1_000L, 1_500L, 2_000L, 2_400L, 2_800L, 3_200L), chart.map { it.timeMs })
     }
 
+    @Test fun analyzesCombinedFrequencyBandFeatures() {
+        val hopMs = 10.0
+        val size = 2_400
+        val broadband = MutableList(size) { 0.01f }
+        val low = MutableList(size) { 0.005f }
+        val mid = MutableList(size) { 0.004f }
+        val high = MutableList(size) { 0.003f }
+        for (beat in 100 until size step 50) {
+            low[beat] = 0.8f
+            broadband[beat] = 0.7f
+        }
+        val result = BeatAnalyzer.analyze(
+            BeatFeatureEnvelope(broadband, low, mid, high), hopMs
+        )
+        assertTrue(kotlin.math.abs(result.bpm - 120) <= 2)
+        assertTrue(result.beatTimesMs.size > 20)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsMismatchedFrequencyBandLengths() {
+        BeatAnalyzer.analyze(
+            BeatFeatureEnvelope(List(100) { 0.1f }, List(99) { 0.1f }, List(100) { 0.1f }, List(100) { 0.1f }),
+            10.0
+        )
+    }
+
     @Test fun rejectsNonFiniteEnergyValues() {
         val envelope = MutableList(500) { 0.02f }
         envelope[100] = Float.NaN
