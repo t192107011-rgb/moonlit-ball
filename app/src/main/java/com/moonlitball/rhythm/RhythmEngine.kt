@@ -93,6 +93,18 @@ class RhythmEngine(
         return HitResult(note.id, judgement, offset)
     }
 
+    /** Resolves every remaining note when the media track ends before the chart does. */
+    @Synchronized
+    fun finish(): RhythmSnapshot {
+        chart.asSequence()
+            .filter { it.id !in resolved }
+            .forEach {
+                resolved += it.id
+                apply(Judgement.MISS)
+            }
+        return snapshot(chart.lastOrNull()?.timeMs ?: 0L)
+    }
+
     /** Marks notes as missed only after their complete input window has passed. */
     @Synchronized
     fun advance(mediaPositionMs: Long): RhythmSnapshot {
