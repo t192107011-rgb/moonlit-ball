@@ -127,3 +127,24 @@ object BeatAnalyzer {
         }
     }
 }
+
+
+/** Builds a usable chart from a user-supplied tempo when automatic detection fails. */
+fun createManualChart(bpm: Int, durationMs: Long): List<ChartNote> {
+    require(bpm in 40..240) { "BPM 必须在 40 到 240 之间" }
+    val safeDuration = durationMs.takeIf { it > 0L } ?: 180_000L
+    val beatMs = 60_000L / bpm
+    val lanes = listOf(
+        DanceLane.LEFT, DanceLane.UP, DanceLane.RIGHT, DanceLane.DOWN,
+        DanceLane.LEFT, DanceLane.RIGHT, DanceLane.UP, DanceLane.DOWN
+    )
+    return buildList {
+        var time = 2_000L
+        var index = 0
+        while (time < safeDuration) {
+            add(ChartNote(index, time, lanes[index % lanes.size]))
+            time += beatMs
+            index++
+        }
+    }
+}
