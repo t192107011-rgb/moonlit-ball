@@ -404,7 +404,7 @@ private fun DanceScreen(
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("✧", color = Color(0xFFF0D89F), fontSize = 32.sp)
                             Text(state.lastJudgement?.displayName() ?: if (isPlaying) "跟随乐声" else "舞会暂停", color = state.lastJudgement?.displayColor() ?: Color(0xFFE8D6A7), fontSize = 19.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                            Text(lastOffset?.let { "节奏偏差  \${if (it > 0) "+" else ""}\${it} ms" } ?: "等待下一段旋律", color = Color(0xFFC7B99A), fontSize = 9.sp)
+                            Text(lastOffset?.let { "节奏偏差  ${if (it > 0) "+" else ""}${it} ms" } ?: "等待下一段旋律", color = Color(0xFFC7B99A), fontSize = 9.sp)
                         }
                         BallroomDancer("舞伴", false, isPlaying)
                     }
@@ -414,7 +414,7 @@ private fun DanceScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text("舞会圆满结束", color = Color(0xFFF0D89F), fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                            Text("\${state.score} 分  ·  最高连击 \${state.maxCombo}", color = Color(0xFFE0D2B5), fontSize = 11.sp)
+                            Text("${state.score} 分  ·  最高连击 ${state.maxCombo}", color = Color(0xFFE0D2B5), fontSize = 11.sp)
                         }
                     }
                     if (!isPlaying && !state.finished) {
@@ -442,8 +442,8 @@ private fun DanceScreen(
                         onClick = { press(lane) }
                     )
                 }
-                Text("P  \${state.perfect}     G  \${state.great}", color = Color(0xFFE8D6A7), fontSize = 9.sp)
-                Text("M  \${state.miss}", color = Color(0xFFBDB6A5), fontSize = 9.sp)
+                Text("P  ${state.perfect}     G  ${state.great}", color = Color(0xFFE8D6A7), fontSize = 9.sp)
+                Text("M  ${state.miss}", color = Color(0xFFBDB6A5), fontSize = 9.sp)
                 HorizontalDivider(color = Color(0x667E6945))
                 TextButton(
                     onClick = { soundEnabled = !soundEnabled; soundEffects.setEnabled(soundEnabled) },
