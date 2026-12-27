@@ -37,32 +37,19 @@ suspend fun analyzeAudioFile(
     analysisLimitMs: Long = 90_000L
 ): AudioTrackAnalysis = withContext(Dispatchers.IO) {
     require(analysisLimitMs in 15_000L..180_000L)
-    // SAF providers frequently return opaque document IDs instead of filenames and may
-    // report application/octet-stream. Detect FLAC by display name, MIME, and stream signature.
+    // Never trust the extension or MIME type alone: Ogg-FLAC and other containers
+    // may be named ".flac", but jFLAC only accepts native FLAC streams (fLaC).
     val resolver = context.contentResolver
-    val selectedName = runCatching {
-        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) cursor.getString(0).orEmpty() else ""
-        }.orEmpty()
-    }.getOrDefault("").lowercase()
-    val uriName = uri.lastPathSegment.orEmpty().lowercase()
-    val selectedMime = resolver.getType(uri).orEmpty().lowercase()
-    val hasFlacSignature = runCatching {
-        resolver.openInputStream(uri)?.use { input ->
-            val signature = ByteArray(4)
-            var count = 0
-            while (count < signature.size) {
-                val read = input.read(signature, count, signature.size - count)
-                if (read < 0) break
-                count += read
-            }
-            count == 4 && signature.contentEquals(byteArrayOf(0x66, 0x4c, 0x61, 0x43))
-        } ?: false
-    }.getOrDefault(false)
-    if (selectedName.endsWith(".flac") || uriName.endsWith(".flac") ||
-        selectedMime == "audio/flac" || selectedMime == "audio/x-flac" ||
-        hasFlacSignature
-    ) {
+    val hasNativeFlacSignature = runCatching {
+        resolver.openInputStream(uri)?.use(::hasNativeFlacStream) ?: false
+    }.getOrElse { error ->
+        throw AudioAnalysisException(
+            "检查音频文件头",
+            error.message?.takeIf { it.isNotBlank() } ?: "无法读取文件头。",
+            error
+        )
+    }
+    if (hasNativeFlacSignature) {
         return@withContext try {
             analyzeFlacAudio(context, uri, analysisLimitMs)
         } catch (error: CancellationException) {
@@ -271,6 +258,59 @@ suspend fun analyzeAudioFile(
         extractor.release()
         stagedCopy?.delete()
     }
+}
+
+
+
+/**
+ * jFLAC accepts native FLAC streams beginning with "fLaC", optionally preceded
+ * by a valid ID3v2 tag. File extensions and MIME types are deliberately ignored.
+ */
+private fun hasNativeFlacStream(input: java.io.InputStream): Boolean {
+    fun readFourBytes(): ByteArray? {
+        val bytes = ByteArray(4)
+        var offset = 0
+        while (offset < bytes.size) {
+            val count = input.read(bytes, offset, bytes.size - offset)
+            if (count < 0) return null
+            offset += count
+        }
+        return bytes
+    }
+
+    val first = readFourBytes() ?: return false
+    if (first.contentEquals(byteArrayOf(0x66, 0x4c, 0x61, 0x43))) return true
+    if (first[0] != 0x49.toByte() || first[1] != 0x44.toByte() || first[2] != 0x33.toByte()) {
+        return false
+    }
+
+    // ID3v2 header: version (2), flags (1), synchsafe tag size (4).
+    val headerTail = ByteArray(6)
+    var offset = 0
+    while (offset < headerTail.size) {
+        val count = input.read(headerTail, offset, headerTail.size - offset)
+        if (count < 0) return false
+        offset += count
+    }
+    val sizeBytes = headerTail.copyOfRange(2, 6)
+    if (sizeBytes.any { it.toInt() and 0x80 != 0 }) return false
+    val tagSize = sizeBytes.fold(0L) { size, byte ->
+        (size shl 7) or (byte.toLong() and 0x7fL)
+    }
+    // Refuse unreasonable tags instead of scanning an arbitrary amount of input.
+    if (tagSize > 16L * 1024L * 1024L) return false
+    var remaining = tagSize
+    while (remaining > 0L) {
+        val skipped = input.skip(remaining)
+        if (skipped > 0L) {
+            remaining -= skipped
+        } else {
+            if (input.read() < 0) return false
+            remaining--
+        }
+    }
+    val signature = readFourBytes() ?: return false
+    return signature.contentEquals(byteArrayOf(0x66, 0x4c, 0x61, 0x43))
 }
 
 
