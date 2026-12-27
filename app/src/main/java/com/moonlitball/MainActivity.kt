@@ -267,13 +267,22 @@ private fun DanceScreen(
 ) {
     var state by remember(engine) { mutableStateOf(engine.snapshot(player.currentPosition)) }
     var lastOffset by remember { mutableStateOf<Long?>(null) }
+    var soundEnabled by remember { mutableStateOf(true) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val soundEffects = remember { DanceSoundEffects(context) }
+
+    DisposableEffect(soundEffects) {
+        onDispose { soundEffects.release() }
+    }
 
     LaunchedEffect(engine, isPlaying) {
         if (!isPlaying) {
             state = engine.snapshot(player.currentPosition)
         } else {
             while (isPlaying) {
+                val previousMisses = state.miss
                 state = engine.advance(player.currentPosition)
+                if (state.miss > previousMisses) soundEffects.play(Judgement.MISS)
                 delay(16)
             }
         }
@@ -282,6 +291,7 @@ private fun DanceScreen(
     fun press(lane: DanceLane) {
         if (!isPlaying) return
         val result = engine.hit(lane, player.currentPosition)
+        if (soundEnabled) soundEffects.play(result.judgement)
         lastOffset = result.offsetMs
         state = engine.snapshot(player.currentPosition)
         if (result.noteId == null) {
@@ -299,6 +309,12 @@ private fun DanceScreen(
             TextButton(onClick = onPause) { Text(if (isPlaying) "暂停" else "继续", color = Muted) }
         }
         Text(songName, color = Muted, fontSize = 10.sp, maxLines = 1)
+        TextButton(
+            onClick = { soundEnabled = !soundEnabled; soundEffects.setEnabled(soundEnabled) },
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+        ) {
+            Text(if (soundEnabled) "判定音效：开启" else "判定音效：关闭", color = if (soundEnabled) Gold else Muted, fontSize = 11.sp)
+        }
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             Stat("SCORE", state.score.toString())
