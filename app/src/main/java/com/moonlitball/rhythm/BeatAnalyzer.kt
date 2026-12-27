@@ -20,7 +20,8 @@ data class BeatAnalysis(
     val bpm: Int,
     val confidence: Float,
     val beatTimesMs: List<Long>,
-    val tempoSegments: List<TempoSegment> = emptyList()
+    val tempoSegments: List<TempoSegment> = emptyList(),
+    val beatAccents: List<BeatAccent> = emptyList()
 )
 
 /**
@@ -89,7 +90,28 @@ object BeatAnalyzer {
         require(merged.size >= 2) { "Not enough repeated beats were detected" }
         val weightedBpm = segments.map { it.bpm }.sorted()[segments.size / 2]
         val confidence = segments.map { it.confidence }.average().toFloat().coerceIn(0f, 1f)
-        return BeatAnalysis(weightedBpm, confidence, merged, segments)
+        val accents = merged.map { timeMs ->
+            val index = (timeMs / hopMs).toInt().coerceIn(0, features.low.lastIndex)
+            classifyAccent(features, index)
+        }
+        return BeatAnalysis(weightedBpm, confidence, merged, segments, accents)
+    }
+
+    private fun classifyAccent(features: BeatFeatureEnvelope, index: Int): BeatAccent {
+        val low = features.low[index]
+        val mid = features.mid[index]
+        val high = features.high[index]
+        val total = low + mid + high
+        if (total <= 1e-7f) return BeatAccent.NORMAL
+        val lowShare = low / total
+        val midShare = mid / total
+        val highShare = high / total
+        return when {
+            lowShare >= 0.52f -> BeatAccent.KICK
+            highShare >= 0.42f -> BeatAccent.CYMBAL
+            midShare >= 0.42f -> BeatAccent.SNARE
+            else -> BeatAccent.NORMAL
+        }
     }
 
     private fun combineBands(features: BeatFeatureEnvelope): List<Float> {
@@ -240,8 +262,17 @@ object BeatAnalyzer {
                 }
             }
         }
+        val accentsByTime = analysis.beatTimesMs.zip(analysis.beatAccents)
+            .toMap()
         return times.distinct().sorted().mapIndexed { index, time ->
-            ChartNote(index, time, lanes[index % lanes.size])
+            val accent = accentsByTime[time] ?: BeatAccent.NORMAL
+            val lane = when (accent) {
+                BeatAccent.KICK -> DanceLane.DOWN
+                BeatAccent.SNARE -> DanceLane.LEFT
+                BeatAccent.CYMBAL -> DanceLane.RIGHT
+                BeatAccent.NORMAL -> lanes[index % lanes.size]
+            }
+            ChartNote(index, time, lane, accent)
         }
     }
 }
@@ -259,7 +290,7 @@ fun createManualChart(bpm: Int, durationMs: Long): List<ChartNote> {
         var time = 2_000L
         var index = 0
         while (time < safeDuration) {
-            add(ChartNote(index, time, lanes[index % lanes.size]))
+            add(ChartNote(index, time, lanes[index % lanes.size], BeatAccent.NORMAL))
             time += beatMs
             index++
         }
