@@ -164,7 +164,9 @@ private fun MoonlitApp() {
                                     try {
                                         val result = analyzeAudioFile(context, selectedUri)
                                         analyzedChart = result.chart
-                                        val tempoValues = result.beatAnalysis.tempoSegments.map { it.bpm }\n                                        val tempoRange = if (tempoValues.isEmpty()) "" else " · 速度范围 ${tempoValues.minOrNull()}–${tempoValues.maxOrNull()} BPM"\n                                        analysisLabel = "检测 BPM：${result.beatAnalysis.bpm}$tempoRange · 置信度 ${(result.beatAnalysis.confidence * 100).toInt()}% · ${result.chart.size} 个舞步"
+                                        val tempoValues = result.beatAnalysis.tempoSegments.map { it.bpm }
+                                        val tempoRange = if (tempoValues.isEmpty()) "" else " · 速度范围 ${tempoValues.minOrNull()}–${tempoValues.maxOrNull()} BPM"
+                                        analysisLabel = "检测 BPM：${result.beatAnalysis.bpm}$tempoRange · 置信度 ${(result.beatAnalysis.confidence * 100).toInt()}% · ${result.chart.size} 个舞步"
                                     } catch (error: AudioAnalysisException) {
                                         analysisLabel = "分析失败（${error.stage}）：${error.message}"
                                     } catch (error: Exception) {
