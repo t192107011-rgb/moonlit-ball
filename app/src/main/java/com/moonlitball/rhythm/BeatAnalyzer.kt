@@ -287,7 +287,16 @@ object BeatAnalyzer {
                 bestPhase = phase
             }
         }
-        return bestPhase
+        // The folded phase is only a residue modulo the beat period. Starting
+        // the chart at that residue can invent beats before the first real onset
+        // (for example, a pulse train whose first hit is at frame 100). Anchor
+        // the phase to the first sufficiently strong observed onset instead.
+        val onsetFloor = (values.maxOrNull() ?: 0f) * 0.20f
+        var firstOnset = bestPhase
+        while (firstOnset < values.size && values[firstOnset] < onsetFloor) {
+            firstOnset += period
+        }
+        return if (firstOnset < values.size) firstOnset else bestPhase
     }
 
     fun createChart(analysis: BeatAnalysis, durationMs: Long? = null): List<ChartNote> {
