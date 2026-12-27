@@ -7,6 +7,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.SystemClock
 import android.net.Uri
+import android.provider.OpenableColumns
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
@@ -36,12 +37,40 @@ suspend fun analyzeAudioFile(
     analysisLimitMs: Long = 90_000L
 ): AudioTrackAnalysis = withContext(Dispatchers.IO) {
     require(analysisLimitMs in 15_000L..180_000L)
-    val selectedName = uri.lastPathSegment.orEmpty().lowercase()
-    val selectedMime = context.contentResolver.getType(uri).orEmpty().lowercase()
-    if (selectedName.endsWith(".flac") || selectedMime == "audio/flac" ||
-        selectedMime == "audio/x-flac"
+    // SAF providers frequently return opaque document IDs instead of filenames and may
+    // report application/octet-stream. Detect FLAC by display name, MIME, and stream signature.
+    val resolver = context.contentResolver
+    val selectedName = runCatching {
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0).orEmpty() else ""
+        }.orEmpty()
+    }.getOrDefault("").lowercase()
+    val uriName = uri.lastPathSegment.orEmpty().lowercase()
+    val selectedMime = resolver.getType(uri).orEmpty().lowercase()
+    val hasFlacSignature = runCatching {
+        resolver.openInputStream(uri)?.use { input ->
+            val signature = ByteArray(4)
+            var count = 0
+            while (count < signature.size) {
+                val read = input.read(signature, count, signature.size - count)
+                if (read < 0) break
+                count += read
+            }
+            count == 4 && signature.contentEquals(byteArrayOf(0x66, 0x4c, 0x61, 0x43))
+        } ?: false
+    }.getOrDefault(false)
+    if (selectedName.endsWith(".flac") || uriName.endsWith(".flac") ||
+        selectedMime == "audio/flac" || selectedMime == "audio/x-flac" ||
+        hasFlacSignature
     ) {
-        return@withContext analyzeFlacAudio(context, uri, analysisLimitMs)
+        return@withContext try {
+            analyzeFlacAudio(context, uri, analysisLimitMs)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+            throw AudioAnalysisException("FLAC 解码/节拍分析", detail, error)
+        }
     }
 
     var extractor = MediaExtractor()
