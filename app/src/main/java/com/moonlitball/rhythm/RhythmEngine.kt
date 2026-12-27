@@ -49,7 +49,9 @@ class RhythmEngine(
     private val goodWindowMs: Long = 180
 ) {
     private val chart = notes.sortedBy { it.timeMs }
+    private val noteById = chart.associateBy { it.id }
     private val resolved = HashSet<Int>()
+    private var advanceCursor = 0
     private var score = 0L
     private var combo = 0
     private var maxCombo = 0
@@ -91,7 +93,7 @@ class RhythmEngine(
     /** Point-touch input: the tapped on-screen cue identifies the note; timing determines the grade. */
     @Synchronized
     fun tap(noteId: Int, mediaPositionMs: Long): HitResult {
-        val note = chart.firstOrNull { it.id == noteId && it.id !in resolved }
+        val note = noteById[noteId]?.takeIf { it.id !in resolved }
             ?: return HitResult(null, Judgement.MISS, null)
         val offset = mediaPositionMs - note.timeMs
         if (kotlin.math.abs(offset) > goodWindowMs) {
@@ -127,24 +129,44 @@ class RhythmEngine(
     /** Marks notes as missed only after their complete input window has passed. */
     @Synchronized
     fun advance(mediaPositionMs: Long): RhythmSnapshot {
-        chart.asSequence()
-            .filter { it.id !in resolved && mediaPositionMs > it.timeMs + goodWindowMs }
-            .forEach {
-                resolved += it.id
-                apply(Judgement.MISS)
+        // Advance a monotonic cursor; do not rescan the entire song every frame.
+        while (advanceCursor < chart.size) {
+            val note = chart[advanceCursor]
+            if (note.id in resolved) {
+                advanceCursor++
+                continue
             }
+            if (mediaPositionMs <= note.timeMs + goodWindowMs) break
+            resolved += note.id
+            apply(Judgement.MISS)
+            advanceCursor++
+        }
         return snapshot(mediaPositionMs)
     }
 
     @Synchronized
     fun snapshot(mediaPositionMs: Long): RhythmSnapshot {
-        val next = chart.firstOrNull { it.id !in resolved }
+        while (advanceCursor < chart.size && chart[advanceCursor].id in resolved) {
+            advanceCursor++
+        }
+        val next = chart.getOrNull(advanceCursor)
         val total = perfect + great + good + miss
         val earned = perfect * 1f + great * 0.7f + good * 0.4f
         val accuracy = if (total == 0) 100f else earned / total * 100f
-        val visible = chart.filter {
-            it.id !in resolved && it.timeMs >= mediaPositionMs - goodWindowMs &&
-                it.timeMs <= mediaPositionMs + 2200
+        val fromTime = mediaPositionMs - goodWindowMs
+        val toTime = mediaPositionMs + 2200L
+        var low = 0
+        var high = chart.size
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (chart[mid].timeMs < fromTime) low = mid + 1 else high = mid
+        }
+        val visible = ArrayList<ChartNote>(8)
+        var index = low
+        while (index < chart.size && chart[index].timeMs <= toTime) {
+            val note = chart[index]
+            if (note.id !in resolved) visible += note
+            index++
         }
         return RhythmSnapshot(
             score, combo, maxCombo, perfect, great, good, miss, accuracy,
