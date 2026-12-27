@@ -93,36 +93,13 @@ suspend fun analyzeAudioFile(
             return -1 to null
         }
 
-        var (audioTrack, audioFormat) = findAudioTrack()
-        if (audioTrack < 0) {
-            stage = "重新读取音频文件"
-            val localCopy = java.io.File.createTempFile("moonlit-audio-", ".bin", context.cacheDir)
-            stagedCopy = localCopy
-            val copied = context.contentResolver.openInputStream(uri)?.use { input ->
-                localCopy.outputStream().use { output -> input.copyTo(output) }
-            } ?: throw IllegalArgumentException("无法读取所选文件，请重新从设备存储中选择音频。")
-            if (copied <= 0L) throw IllegalArgumentException("所选文件为空，无法分析。")
-            extractor.release()
-            extractor = MediaExtractor()
-            extractor.setDataSource(localCopy.absolutePath)
-            val foundTrack = (0 until extractor.trackCount).firstOrNull { index ->
-                extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)
-                    ?.startsWith("audio/", ignoreCase = true) == true
-            }
-            if (foundTrack == null) {
-                val trackTypes = (0 until extractor.trackCount).mapNotNull { index ->
-                    extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)
-                }
-                throw IllegalArgumentException(
-                    "本地重试后仍未识别到音频轨道（检测到 ${trackTypes.size} 条轨道：${trackTypes.joinToString()}）。" +
-                        "文件可能使用当前设备不支持的封装格式或编码。"
-                )
-            }
-            audioTrack = foundTrack
-            audioFormat = extractor.getTrackFormat(foundTrack)
-        }
+        val (audioTrack, audioFormat) = findAudioTrack()
         require(audioTrack >= 0 && audioFormat != null) {
-            "没有找到可解码的音轨。请确认文件包含音频轨道。"
+            val trackTypes = (0 until extractor.trackCount).mapNotNull { index ->
+                extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)
+            }
+            "缓存文件中没有可解码的音轨（检测到 ${trackTypes.size} 条轨道：${trackTypes.joinToString()}）。" +
+                "文件可能使用当前设备不支持的封装格式或编码。"
         }
 
         stage = "初始化音频解码器"
