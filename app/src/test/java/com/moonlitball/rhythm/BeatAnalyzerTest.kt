@@ -18,6 +18,34 @@ class BeatAnalyzerTest {
         assertEquals(1000L, result.beatTimesMs.first())
     }
 
+    @Test fun estimatesTempoWithChangingVolumeAndBackgroundNoise() {
+        val hopMs = 10.0
+        val envelope = MutableList(3_000) { index ->
+            0.018f + ((index % 17) * 0.0002f)
+        }
+        var beat = 80
+        var count = 0
+        while (beat < envelope.size) {
+            val amplitude = if (count % 4 == 0) 0.45f else 0.9f
+            envelope[beat] = amplitude
+            if (beat + 1 < envelope.size) envelope[beat + 1] = amplitude * 0.35f
+            beat += 60 // 100 BPM
+            count++
+        }
+        val result = BeatAnalyzer.analyze(envelope, hopMs)
+        assertTrue(kotlin.math.abs(result.bpm - 100) <= 2)
+        assertTrue(result.beatTimesMs.size > 30)
+    }
+
+    @Test fun rejectsNonFiniteEnergyValues() {
+        val envelope = MutableList(500) { 0.02f }
+        envelope[100] = Float.NaN
+        try {
+            BeatAnalyzer.analyze(envelope, 10.0)
+            throw AssertionError("Expected invalid PCM data to be rejected")
+        } catch (_: IllegalArgumentException) { }
+    }
+
     @Test fun extendsDetectedTempoAcrossFullSongDuration() {
         val analysis = BeatAnalysis(120, 0.9f, listOf(1000, 1500, 2000))
         val chart = BeatAnalyzer.createChart(analysis, durationMs = 3000)
