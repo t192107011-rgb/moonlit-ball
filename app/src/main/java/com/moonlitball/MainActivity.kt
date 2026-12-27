@@ -325,7 +325,6 @@ private fun DanceScreen(
     var soundEnabled by remember { mutableStateOf(true) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val soundEffects = remember { DanceSoundEffects(context) }
-
     DisposableEffect(soundEffects) { onDispose { soundEffects.release() } }
 
     LaunchedEffect(engine, isPlaying) {
@@ -335,82 +334,252 @@ private fun DanceScreen(
             while (isPlaying) {
                 val previousMisses = state.miss
                 state = engine.advance(player.currentPosition)
-                if (state.miss > previousMisses) soundEffects.play(Judgement.MISS)
+                if (state.miss > previousMisses && soundEnabled) soundEffects.play(Judgement.MISS)
                 delay(16)
             }
         }
     }
 
     fun press(lane: DanceLane) {
-        if (!isPlaying) return
+        if (!isPlaying || state.finished) return
         val result = engine.hit(lane, player.currentPosition)
         if (soundEnabled) soundEffects.play(result.judgement)
         lastOffset = result.offsetMs
         state = engine.snapshot(player.currentPosition)
     }
 
-    Row(Modifier.fillMaxSize().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.weight(0.76f).fillMaxHeight()) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("‹ 返回曲库", color = Muted) }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("月下舞会", color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Text(songName, color = Muted, fontSize = 9.sp, maxLines = 1)
-                }
-                TextButton(onClick = onPause, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text(if (isPlaying) "暂停" else "继续", color = Muted) }
-            }
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                Stat("SCORE", state.score.toString())
-                Stat("COMBO", state.combo.toString())
-                Stat("ACCURACY", "${"%.1f".format(state.accuracy)}%")
-                Stat("MISS", state.miss.toString())
-            }
-            Box(
-                Modifier.fillMaxWidth().weight(1f)
-                    .background(Brush.verticalGradient(listOf(Color(0xFF29234D), Panel, Color(0xFF101329))), RoundedCornerShape(22.dp))
-                    .border(1.dp, Color(0xFF5D527C), RoundedCornerShape(22.dp))
-            ) {
-                RhythmTrack(notes = state.activeNotes, positionMs = player.currentPosition, modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp))
-                Column(Modifier.align(Alignment.TopCenter).padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("✦  月光舞池  ✦", color = Gold, fontSize = 12.sp, letterSpacing = 3.sp)
-                    Text("双人共舞", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Light)
-                }
-                Column(Modifier.align(Alignment.Center).padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Dancer("你", true, isPlaying)
-                        Text("✧", color = Gold, fontSize = 22.sp)
-                        Dancer("舞伴", false, isPlaying)
+    Box(Modifier.fillMaxSize().background(Color(0xFF080D1B))) {
+        BallroomBackdrop(Modifier.fillMaxSize())
+        Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(0.78f).fillMaxHeight()) {
+                Row(
+                    Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 10.dp)) {
+                        Text("‹ 离开舞会", color = Color(0xFFE8D6A7), fontSize = 13.sp)
                     }
-                    Spacer(Modifier.height(6.dp))
-                    Text(state.lastJudgement?.displayName() ?: if (isPlaying) "跟随节拍" else "已暂停", color = state.lastJudgement?.displayColor() ?: Gold, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text(lastOffset?.let { "偏差 ${if (it > 0) "+" else ""}${it} ms" } ?: "在右侧触控区完成舞步", color = Muted, fontSize = 9.sp)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("THE GRAND BALLROOM", color = Color(0xFFE6C987), fontSize = 9.sp, letterSpacing = 3.sp, fontWeight = FontWeight.Bold)
+                        Text(songName, color = Color(0xFFD5C9B0), fontSize = 10.sp, maxLines = 1)
+                    }
+                    TextButton(onClick = onPause, contentPadding = PaddingValues(horizontal = 10.dp)) {
+                        Text(if (isPlaying) "Ⅱ 暂停" else "▶ 继续", color = Color(0xFFE8D6A7), fontSize = 13.sp)
+                    }
                 }
-                if (state.finished) {
-                    Text("舞会结束 · ${state.score} 分 · 最高连击 ${state.maxCombo}", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    BallroomStat("分数", state.score.toString())
+                    BallroomStat("连击", state.combo.toString())
+                    BallroomStat("准确率", "%.1f%%".format(state.accuracy))
+                    BallroomStat("失误", state.miss.toString())
+                }
+                Box(
+                    Modifier.fillMaxWidth().weight(1f)
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .border(1.dp, Color(0x997E6945), RoundedCornerShape(20.dp))
+                ) {
+                    // The falling-note lanes are integrated into the ballroom floor rather than placed in a separate game panel.
+                    RhythmTrack(
+                        notes = state.activeNotes,
+                        positionMs = player.currentPosition,
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp)
+                    )
+                    Column(
+                        Modifier.align(Alignment.TopCenter).padding(top = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("✦  月 光 舞 池  ✦", color = Color(0xFFF0D89F), fontSize = 13.sp, letterSpacing = 4.sp, fontWeight = FontWeight.SemiBold)
+                        Text("在乐声中，与舞伴共舞", color = Color(0xFFBDB6A5), fontSize = 9.sp, letterSpacing = 1.sp)
+                    }
+                    Row(
+                        Modifier.align(Alignment.Center).padding(top = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(26.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BallroomDancer("你", true, isPlaying)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("✧", color = Color(0xFFF0D89F), fontSize = 32.sp)
+                            Text(state.lastJudgement?.displayName() ?: if (isPlaying) "跟随乐声" else "舞会暂停", color = state.lastJudgement?.displayColor() ?: Color(0xFFE8D6A7), fontSize = 19.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                            Text(lastOffset?.let { "节奏偏差  \${if (it > 0) "+" else ""}\${it} ms" } ?: "等待下一段旋律", color = Color(0xFFC7B99A), fontSize = 9.sp)
+                        }
+                        BallroomDancer("舞伴", false, isPlaying)
+                    }
+                    if (state.finished) {
+                        Column(
+                            Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text("舞会圆满结束", color = Color(0xFFF0D89F), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text("\${state.score} 分  ·  最高连击 \${state.maxCombo}", color = Color(0xFFE0D2B5), fontSize = 11.sp)
+                        }
+                    }
+                    if (!isPlaying && !state.finished) {
+                        Text("PAUSED", Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp), color = Color(0x99F0D89F), fontSize = 9.sp, letterSpacing = 4.sp)
+                    }
+                }
+            }
+            Column(
+                Modifier.weight(0.22f).fillMaxHeight()
+                    .background(Brush.verticalGradient(listOf(Color(0xE61A2030), Color(0xE60D1422))), RoundedCornerShape(18.dp))
+                    .border(1.dp, Color(0x997E6945), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 10.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Text("舞 步", color = Color(0xFFF0D89F), fontSize = 16.sp, letterSpacing = 4.sp, fontWeight = FontWeight.Bold)
+                Text("随旋律触碰符文", color = Color(0xFFBDB6A5), fontSize = 9.sp)
+                Spacer(Modifier.height(2.dp))
+                DanceLane.values().forEachIndexed { index, lane ->
+                    RuneDanceButton(
+                        lane = lane,
+                        index = index,
+                        enabled = isPlaying && !state.finished,
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        onClick = { press(lane) }
+                    )
+                }
+                Text("P  \${state.perfect}     G  \${state.great}", color = Color(0xFFE8D6A7), fontSize = 9.sp)
+                Text("M  \${state.miss}", color = Color(0xFFBDB6A5), fontSize = 9.sp)
+                HorizontalDivider(color = Color(0x667E6945))
+                TextButton(
+                    onClick = { soundEnabled = !soundEnabled; soundEffects.setEnabled(soundEnabled) },
+                    contentPadding = PaddingValues(2.dp)
+                ) {
+                    Text(if (soundEnabled) "♫ 音效开启" else "♫ 音效关闭", color = if (soundEnabled) Color(0xFFE8D6A7) else Color(0xFF8F8B83), fontSize = 10.sp)
                 }
             }
         }
-        Column(
-            Modifier.weight(0.24f).fillMaxHeight().background(Panel.copy(alpha = 0.72f), RoundedCornerShape(18.dp)).padding(10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+    }
+}
+
+@Composable
+private fun BallroomBackdrop(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        drawRect(Brush.verticalGradient(listOf(Color(0xFF101B32), Color(0xFF17243A), Color(0xFF080D18))))
+        // Tall gothic windows and their moonlit panes.
+        for (i in 0..6) {
+            val x = w * (0.07f + i * 0.145f)
+            val top = h * 0.08f
+            val bottom = h * 0.70f
+            val half = w * 0.052f
+            drawLine(Color(0x665C7291), androidx.compose.ui.geometry.Offset(x-half, bottom), androidx.compose.ui.geometry.Offset(x-half, top+h*0.10f), 2.dp.toPx())
+            drawLine(Color(0x665C7291), androidx.compose.ui.geometry.Offset(x+half, bottom), androidx.compose.ui.geometry.Offset(x+half, top+h*0.10f), 2.dp.toPx())
+            drawArc(Color(0x887D8AA0), 180f, 180f, false, androidx.compose.ui.geometry.Offset(x-half, top), androidx.compose.ui.geometry.Size(half*2, h*0.20f), style=Stroke(2.dp.toPx()))
+            drawLine(Color(0x445F789B), androidx.compose.ui.geometry.Offset(x, top+h*0.08f), androidx.compose.ui.geometry.Offset(x, bottom), 1.dp.toPx())
+            drawLine(Color(0x445F789B), androidx.compose.ui.geometry.Offset(x-half, h*0.38f), androidx.compose.ui.geometry.Offset(x+half, h*0.38f), 1.dp.toPx())
+            drawRect(Color(0x182F5C88), androidx.compose.ui.geometry.Offset(x-half+3.dp.toPx(), top+h*0.12f), androidx.compose.ui.geometry.Size(half*2-6.dp.toPx(), bottom-top-h*0.12f))
+        }
+        // Distant candlelight.
+        for (i in 0..16) {
+            val x = w * ((i * 37 % 97) / 100f + 0.015f)
+            val y = h * (0.13f + (i % 4) * 0.105f)
+            drawCircle(Color(0x55F2C878), 8.dp.toPx(), androidx.compose.ui.geometry.Offset(x,y))
+            drawCircle(Color(0xFFFFDFA0), 2.dp.toPx(), androidx.compose.ui.geometry.Offset(x,y))
+            drawLine(Color(0x99D7B77B), androidx.compose.ui.geometry.Offset(x,y+3.dp.toPx()), androidx.compose.ui.geometry.Offset(x,y+14.dp.toPx()), 1.dp.toPx())
+        }
+        // Marble ballroom floor with perspective lines and a central inlaid medallion.
+        val floorTop = h * 0.69f
+        drawRect(Brush.verticalGradient(listOf(Color(0xAA19243A), Color(0xEE080D18)), startY=floorTop, endY=h), androidx.compose.ui.geometry.Offset(0f,floorTop), androidx.compose.ui.geometry.Size(w,h-floorTop))
+        for (i in -7..7) {
+            val x = w/2f + i*w*0.11f
+            drawLine(Color(0x557F704F), androidx.compose.ui.geometry.Offset(w/2f,floorTop), androidx.compose.ui.geometry.Offset(x,h), 1.dp.toPx())
+        }
+        for (i in 1..5) {
+            val y = floorTop + (h-floorTop) * (i/5f)
+            drawLine(Color(0x447F704F), androidx.compose.ui.geometry.Offset(0f,y), androidx.compose.ui.geometry.Offset(w,y), 1.dp.toPx())
+        }
+        drawCircle(Color(0x557F704F), w*0.13f, androidx.compose.ui.geometry.Offset(w/2f,h*0.88f), style=Stroke(2.dp.toPx()))
+        drawCircle(Color(0x447F704F), w*0.105f, androidx.compose.ui.geometry.Offset(w/2f,h*0.88f), style=Stroke(1.dp.toPx()))
+        drawLine(Color(0x667F704F), androidx.compose.ui.geometry.Offset(w*0.37f,h*0.88f), androidx.compose.ui.geometry.Offset(w*0.63f,h*0.88f), 1.dp.toPx())
+    }
+}
+
+@Composable
+private fun BallroomStat(label: String, value: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, color = Color(0xFFBDB6A5), fontSize = 8.sp, letterSpacing = 1.sp)
+        Text(value, color = Color(0xFFF0D89F), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun RuneDanceButton(
+    lane: DanceLane,
+    index: Int,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val runeColors = listOf(Color(0xFF9FB9D8), Color(0xFFA8C9B8), Color(0xFFE3C58A), Color(0xFFD6A6B5))
+    val color = runeColors[index % runeColors.size]
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier,
+        shape = RoundedCornerShape(13.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, color.copy(alpha = if (enabled) 0.8f else 0.25f)),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = Color(0x553A4050),
+            contentColor = Color(0xFFF3E6C8),
+            disabledContentColor = Color(0xFF777779),
+            disabledContainerColor = Color(0x33232B38)
+        ),
+        contentPadding = PaddingValues(3.dp)
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Text(listOf("✧", "◇", "✦", "❖")[index % 4], color = color, fontSize = 19.sp)
+            Text(lane.label, color = if (enabled) Color(0xFFF3E6C8) else Color(0xFF777779), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun BallroomDancer(label: String, glow: Boolean, isPlaying: Boolean) {
+    val transition = rememberInfiniteTransition(label = "ballroom-dance")
+    val sway by transition.animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 920, delayMillis = if (glow) 0 else 460),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "ballroom-sway"
+    )
+    val motion = if (isPlaying) sway else 0f
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(width = 76.dp, height = 112.dp).graphicsLayer {
+                rotationZ = motion * 4.5f
+                translationY = kotlin.math.abs(motion) * -3.dp.toPx()
+            },
+            contentAlignment = Alignment.Center
         ) {
-            Text("舞步触控", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text(if (isPlaying) "跟随节拍点击" else "已暂停", color = Muted, fontSize = 9.sp)
-            DanceLane.values().forEach { lane ->
-                Button(
-                    onClick = { press(lane) }, enabled = isPlaying && !state.finished,
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF39345F), disabledContainerColor = Color(0xFF292943)),
-                    contentPadding = PaddingValues(4.dp)
-                ) { Text(lane.label, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
-            }
-            Text("P ${state.perfect}  G ${state.great}  M ${state.miss}", color = Muted, fontSize = 9.sp)
-            TextButton(onClick = { soundEnabled = !soundEnabled; soundEffects.setEnabled(soundEnabled) }, contentPadding = PaddingValues(2.dp)) {
-                Text(if (soundEnabled) "音效：开" else "音效：关", color = if (soundEnabled) Gold else Muted, fontSize = 10.sp)
+            Canvas(Modifier.fillMaxSize()) {
+                val cx = size.width / 2f
+                val robe = if (glow) Color(0xFF7183A2) else Color(0xFF8C6F78)
+                drawCircle(Color(0x33F0D89F), size.width*0.43f, androidx.compose.ui.geometry.Offset(cx,size.height*0.34f))
+                drawCircle(Color(0xFFE4C9A0), size.width*0.115f, androidx.compose.ui.geometry.Offset(cx,size.height*0.18f))
+                drawLine(Color(0xFF332C35), androidx.compose.ui.geometry.Offset(cx,size.height*0.29f), androidx.compose.ui.geometry.Offset(cx,size.height*0.56f), size.width*0.22f)
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(cx-size.width*0.10f,size.height*0.31f)
+                    lineTo(cx-size.width*0.31f,size.height*0.87f)
+                    quadraticTo(cx,size.height*0.99f,cx+size.width*0.31f,size.height*0.87f)
+                    lineTo(cx+size.width*0.10f,size.height*0.31f)
+                    close()
+                }
+                drawPath(path, Brush.verticalGradient(listOf(robe, robe.copy(alpha=0.45f))))
+                drawLine(Color(0xFFE6CB8E), androidx.compose.ui.geometry.Offset(cx-size.width*0.12f,size.height*0.39f), androidx.compose.ui.geometry.Offset(cx+size.width*0.12f,size.height*0.39f), 2.dp.toPx())
+                drawLine(Color(0xFFD8C7A8), androidx.compose.ui.geometry.Offset(cx-size.width*0.10f,size.height*0.42f), androidx.compose.ui.geometry.Offset(cx-size.width*0.34f,size.height*0.52f), 3.dp.toPx())
+                drawLine(Color(0xFFD8C7A8), androidx.compose.ui.geometry.Offset(cx+size.width*0.10f,size.height*0.42f), androidx.compose.ui.geometry.Offset(cx+size.width*0.34f,size.height*0.52f), 3.dp.toPx())
             }
         }
+        Text(label, color = Color(0xFFE6D9BE), fontSize = 10.sp, letterSpacing = 2.sp)
     }
 }
 
