@@ -327,6 +327,10 @@ private fun DanceScreen(
     var soundEnabled by remember { mutableStateOf(true) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val soundEffects = remember { DanceSoundEffects(context) }
+    val latestActiveNotes by rememberUpdatedState(state.activeNotes)
+    val latestPlaying by rememberUpdatedState(isPlaying)
+    val latestFinished by rememberUpdatedState(state.finished)
+    val latestSoundEnabled by rememberUpdatedState(soundEnabled)
     DisposableEffect(soundEffects) { onDispose { soundEffects.release() } }
 
     LaunchedEffect(engine, isPlaying) {
@@ -337,7 +341,7 @@ private fun DanceScreen(
                 val previousMisses = state.miss
                 state = engine.advance(player.currentPosition)
                 if (state.miss > previousMisses && soundEnabled) soundEffects.play(Judgement.MISS)
-                delay(16)
+                delay(33)
             }
         }
     }
@@ -373,26 +377,27 @@ private fun DanceScreen(
             Box(
                 Modifier.fillMaxWidth().weight(1f)
                     .border(1.dp, Color(0x997E6945), RoundedCornerShape(18.dp))
-                    .pointerInput(engine, isPlaying, state.activeNotes) {
+                    .pointerInput(engine) {
                         detectTapGestures { tap ->
-                            if (!isPlaying || state.finished) return@detectTapGestures
-                            val candidates = state.activeNotes.filter { it.timeMs >= player.currentPosition - 180L }
-                            val hit = candidates.minByOrNull { note ->
-                                val anchor = dancePoint(note)
-                                val dx = tap.x - size.width * anchor.first
-                                val dy = tap.y - size.height * anchor.second
-                                dx * dx + dy * dy
-                            } ?: return@detectTapGestures
-                            val anchor = dancePoint(hit)
-                            val dx = tap.x - size.width * anchor.first
-                            val dy = tap.y - size.height * anchor.second
-                            val radius = 72.dp.toPx()
-                            if (dx * dx + dy * dy <= radius * radius) {
-                                val result = engine.tap(hit.id, player.currentPosition)
-                                if (soundEnabled) soundEffects.play(result.judgement)
-                                lastOffset = result.offsetMs
-                                state = engine.snapshot(player.currentPosition)
-                            }
+                            if (!latestPlaying || latestFinished) return@detectTapGestures
+                            val now = player.currentPosition
+                            val radius = 58.dp.toPx()
+                            val radiusSquared = radius * radius
+                            val hit = latestActiveNotes.asSequence()
+                                .filter { it.timeMs >= now - 180L }
+                                .map { note ->
+                                    val anchor = dancePoint(note)
+                                    val dx = tap.x - size.width * anchor.first
+                                    val dy = tap.y - size.height * anchor.second
+                                    Triple(note, dx * dx + dy * dy, anchor)
+                                }
+                                .filter { it.second <= radiusSquared }
+                                .minByOrNull { it.second }
+                                ?: return@detectTapGestures
+                            val result = engine.tap(hit.first.id, now)
+                            if (latestSoundEnabled) soundEffects.play(result.judgement)
+                            lastOffset = result.offsetMs
+                            state = engine.snapshot(now)
                         }
                     }
             ) {
@@ -458,14 +463,16 @@ private fun DanceScreen(
 }
 
 private fun dancePoint(note: ChartNote): Pair<Float, Float> {
+    // A fixed choreography cycle: targets progress through the ballroom instead
+    // of jumping to a pseudo-random location derived from the lane hash.
     val points = listOf(
-        0.18f to 0.28f, 0.50f to 0.22f, 0.82f to 0.30f,
-        0.29f to 0.48f, 0.71f to 0.48f,
-        0.17f to 0.68f, 0.50f to 0.58f, 0.83f to 0.68f,
-        0.34f to 0.78f, 0.66f to 0.78f,
-        0.42f to 0.36f, 0.58f to 0.36f
+        0.18f to 0.30f, 0.50f to 0.22f, 0.82f to 0.30f,
+        0.30f to 0.43f, 0.70f to 0.43f,
+        0.18f to 0.58f, 0.50f to 0.55f, 0.82f to 0.58f,
+        0.32f to 0.72f, 0.68f to 0.72f,
+        0.42f to 0.34f, 0.58f to 0.34f
     )
-    return points[Math.floorMod(note.id * 7 + note.lane.ordinal * 3, points.size)]
+    return points[Math.floorMod(note.id, points.size)]
 }
 
 @Composable
@@ -622,8 +629,8 @@ private fun RhythmTargets(
                 val center = androidx.compose.ui.geometry.Offset(size.width * nx, size.height * ny)
                 val base = if (note.id % 2 == 0) Color(0xFFFFD36E) else Color(0xFF75C9F4)
                 val progress = (1f - (remaining.coerceAtLeast(0f) / 2200f)).coerceIn(0f, 1f)
-                val outerRadius = 42.dp.toPx() + (1f - progress) * 46.dp.toPx()
                 val innerRadius = 15.dp.toPx()
+                val outerRadius = innerRadius + (1f - progress) * 70.dp.toPx()
                 drawCircle(base.copy(alpha = 0.10f), outerRadius + 12.dp.toPx(), center)
                 drawCircle(base.copy(alpha = 0.24f), outerRadius, center, style = Stroke(2.dp.toPx()))
                 drawCircle(base.copy(alpha = 0.92f), innerRadius, center, style = Stroke(2.2.dp.toPx()))
