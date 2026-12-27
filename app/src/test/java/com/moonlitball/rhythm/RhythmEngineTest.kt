@@ -58,6 +58,25 @@ class RhythmEngineTest {
         assertEquals(0, state.combo)
     }
 
+    @Test fun pointTouchJudgesTheTappedCueWithoutLaneInput() {
+        val game = engine()
+        val result = game.tap(1, 1040)
+        assertEquals(1, result.noteId)
+        assertEquals(Judgement.PERFECT, result.judgement)
+        assertEquals(1, game.snapshot(1040).combo)
+    }
+
+    @Test fun pointTouchCannotHitAnUnrelatedOrAlreadyResolvedCue() {
+        val game = engine()
+        val early = game.tap(1, 700)
+        assertEquals(null, early.noteId)
+        val first = game.tap(1, 1000)
+        assertEquals(Judgement.PERFECT, first.judgement)
+        val duplicate = game.tap(1, 1000)
+        assertEquals(null, duplicate.noteId)
+        assertEquals(1, game.snapshot(1000).perfect)
+    }
+
     @Test fun demoChartUsesBeatIntervals() {
         val notes = createDemoChart(bpm = 120, noteCount = 3)
         assertEquals(listOf(2000L, 2500L, 3000L), notes.map { it.timeMs })
