@@ -48,6 +48,16 @@ class RhythmEngineTest {
         assertEquals(2, state.nextNote!!.id)
     }
 
+    @Test fun finishMarksAllRemainingNotesAsMissed() {
+        val game = engine()
+        game.hit(DanceLane.LEFT, 1000)
+        val state = game.finish()
+        assertEquals(1, state.perfect)
+        assertEquals(1, state.miss)
+        assertEquals(true, state.finished)
+        assertEquals(0, state.combo)
+    }
+
     @Test fun demoChartUsesBeatIntervals() {
         val notes = createDemoChart(bpm = 120, noteCount = 3)
         assertEquals(listOf(2000L, 2500L, 3000L), notes.map { it.timeMs })
