@@ -320,9 +320,9 @@ private fun DanceScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Dancer("你", isPlaying)
+                    Dancer("你", true, isPlaying)
                     Text("✧", color = Gold, fontSize = 24.sp)
-                    Dancer("舞伴", !isPlaying)
+                    Dancer("舞伴", false, isPlaying)
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(
@@ -460,7 +460,7 @@ private fun BallroomEmblem() {
     }
 }
 @Composable
-private fun Dancer(label: String, glow: Boolean) {
+private fun Dancer(label: String, glow: Boolean, isPlaying: Boolean) {
     val transition = rememberInfiniteTransition(label = "dance-sway")
     val phase = if (label == "你") 0f else 180f
     val sway by transition.animateFloat(
@@ -472,12 +472,13 @@ private fun Dancer(label: String, glow: Boolean) {
         ),
         label = "sway"
     )
+    val motion = if (isPlaying) sway else 0f
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.size(82.dp)
                 .graphicsLayer {
-                    rotationZ = sway * 5.5f
-                    translationY = kotlin.math.abs(sway) * -3.dp.toPx()
+                    rotationZ = motion * 5.5f
+                    translationY = kotlin.math.abs(motion) * -3.dp.toPx()
                 }
                 .background(if (glow) Color(0xFF66558E) else Color(0xFF3B426B), CircleShape)
                 .border(2.dp, if (glow) Gold else Lavender, CircleShape),
