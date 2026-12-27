@@ -63,6 +63,9 @@ suspend fun analyzeAudioFile(
         codec.start()
 
         val envelope = ArrayList<Float>()
+        val lowEnvelope = ArrayList<Float>()
+        val midEnvelope = ArrayList<Float>()
+        val highEnvelope = ArrayList<Float>()
         var sampleRate = audioFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
         var channels = audioFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
         var pcmEncoding = AudioFormat.ENCODING_PCM_16BIT
@@ -71,6 +74,13 @@ suspend fun analyzeAudioFile(
         var frameCount = 0L
         var blockFrames = 0
         var blockEnergy = 0.0
+        var lowEnergy = 0.0
+        var midEnergy = 0.0
+        var highEnergy = 0.0
+        var lowState = 0.0
+        var midLowState = 0.0
+        var lowAlpha = 0.0
+        var midAlpha = 0.0
         val framesPerBlock = 1024
         val limitFrames = analysisLimitMs * sampleRate / 1000L
         val info = MediaCodec.BufferInfo()
@@ -110,6 +120,8 @@ suspend fun analyzeAudioFile(
                     sampleRate = outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                     channels = outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                     require(sampleRate > 0 && channels in 1..8) { "解码器返回了无效的采样率或声道数。" }
+                    lowAlpha = (1.0 - kotlin.math.exp(-2.0 * Math.PI * 180.0 / sampleRate)).coerceIn(0.0, 1.0)
+                    midAlpha = (1.0 - kotlin.math.exp(-2.0 * Math.PI * 2_000.0 / sampleRate)).coerceIn(0.0, 1.0)
                     if (outputFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
                         pcmEncoding = outputFormat.getInteger(MediaFormat.KEY_PCM_ENCODING)
                     }
@@ -133,21 +145,34 @@ suspend fun analyzeAudioFile(
                         }
                         val frameBytes = channels * bytesPerSample
                         while (pcm.remaining() >= frameBytes && frameCount < limitFrames) {
-                            var frameEnergy = 0.0
+                            var monoSample = 0.0
                             repeat(channels) {
                                 val value = when (pcmEncoding) {
                                     AudioFormat.ENCODING_PCM_FLOAT -> pcm.float.toDouble()
                                     AudioFormat.ENCODING_PCM_8BIT -> ((pcm.get().toInt() and 0xff) - 128) / 128.0
                                     else -> pcm.short / 32768.0
                                 }
-                                frameEnergy += value * value
+                                monoSample += value / channels
                             }
-                            blockEnergy += frameEnergy / channels
+                            lowState += lowAlpha * (monoSample - lowState)
+                            midLowState += midAlpha * (monoSample - midLowState)
+                            val midSample = midLowState - lowState
+                            val highSample = monoSample - midLowState
+                            blockEnergy += monoSample * monoSample
+                            lowEnergy += lowState * lowState
+                            midEnergy += midSample * midSample
+                            highEnergy += highSample * highSample
                             blockFrames++
                             frameCount++
                             if (blockFrames == framesPerBlock) {
                                 envelope += sqrt(blockEnergy / blockFrames).toFloat()
+                                lowEnvelope += sqrt(lowEnergy / blockFrames).toFloat()
+                                midEnvelope += sqrt(midEnergy / blockFrames).toFloat()
+                                highEnvelope += sqrt(highEnergy / blockFrames).toFloat()
                                 blockEnergy = 0.0
+                                lowEnergy = 0.0
+                                midEnergy = 0.0
+                                highEnergy = 0.0
                                 blockFrames = 0
                             }
                         }
@@ -160,6 +185,9 @@ suspend fun analyzeAudioFile(
 
         if (blockFrames > 0) {
             envelope += sqrt(blockEnergy / blockFrames).toFloat()
+            lowEnvelope += sqrt(lowEnergy / blockFrames).toFloat()
+            midEnvelope += sqrt(midEnergy / blockFrames).toFloat()
+            highEnvelope += sqrt(highEnergy / blockFrames).toFloat()
         }
         val minimumAnalysisFrames = (8_000.0 * sampleRate / (framesPerBlock * 1000.0)).toInt()
         require(envelope.size >= minimumAnalysisFrames) {
@@ -167,7 +195,10 @@ suspend fun analyzeAudioFile(
         }
         stage = "识别节拍与 BPM"
         val hopMs = framesPerBlock * 1000.0 / sampleRate
-        val beatAnalysis = BeatAnalyzer.analyze(envelope, hopMs)
+        val beatAnalysis = BeatAnalyzer.analyze(
+            BeatFeatureEnvelope(envelope, lowEnvelope, midEnvelope, highEnvelope),
+            hopMs
+        )
         AudioTrackAnalysis(
             beatAnalysis,
             BeatAnalyzer.createChart(beatAnalysis, trackDurationMs.takeIf { it > 0L })
