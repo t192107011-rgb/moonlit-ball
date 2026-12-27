@@ -22,6 +22,7 @@ class DanceSoundEffects(context: Context) {
         )
         .build()
     private val sounds = mutableMapOf<Judgement, Int>()
+    private val loadedSoundIds = mutableSetOf<Int>()
     private var loaded = false
     private var enabled = true
 
@@ -37,11 +38,14 @@ class DanceSoundEffects(context: Context) {
             FileOutputStream(file).use { it.write(makeWave(frequencies)) }
             file
         }
+        pool.setOnLoadCompleteListener { _, sampleId, status ->
+            if (status == 0) {
+                loadedSoundIds += sampleId
+                loaded = sounds.isNotEmpty() && loadedSoundIds.size == sounds.size
+            }
+        }
         files.forEach { (judgement, file) ->
             sounds[judgement] = pool.load(file.absolutePath, 1)
-        }
-        pool.setOnLoadCompleteListener { _, _, status ->
-            if (status == 0) loaded = sounds.size == cues.size
         }
     }
 
@@ -62,7 +66,7 @@ class DanceSoundEffects(context: Context) {
         val pcm = ByteArrayOutputStream(count * 2)
         for (i in 0 until count) {
             val t = i.toDouble() / sampleRate
-            val fadeIn = (i / (sampleRate * 0.008)).coerceIn(0, 1).toDouble()
+            val fadeIn = (i / (sampleRate * 0.008)).coerceIn(0.0, 1.0)
             val fadeOut = ((count - i).toDouble() / (sampleRate * 0.045)).coerceIn(0.0, 1.0)
             val envelope = fadeIn * fadeOut
             val sample = frequencies.sumOf { sin(2.0 * PI * it * t) } / frequencies.size
