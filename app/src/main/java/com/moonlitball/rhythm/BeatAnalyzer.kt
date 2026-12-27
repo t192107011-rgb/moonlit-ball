@@ -2,20 +2,28 @@ package com.moonlitball.rhythm
 
 import kotlin.math.sqrt
 
+data class TempoSegment(
+    val startMs: Long,
+    val endMs: Long,
+    val bpm: Int,
+    val confidence: Float
+)
+
 data class BeatAnalysis(
     val bpm: Int,
     val confidence: Float,
-    val beatTimesMs: List<Long>
+    val beatTimesMs: List<Long>,
+    val tempoSegments: List<TempoSegment> = emptyList()
 )
 
 /**
- * Estimates a steady pulse from decoded PCM RMS frames.
- *
- * The detector removes the local energy floor, compresses large transients,
- * evaluates tempo candidates with normalized autocorrelation and harmonic
- * support, then estimates phase from a folded onset-energy profile.
+ * Windowed tempo tracker. It estimates tempo in overlapping windows so moderate
+ * tempo changes are retained instead of extending one global BPM over the song.
  */
 object BeatAnalyzer {
+    private const val WINDOW_MS = 12_000.0
+    private const val STEP_MS = 4_000.0
+
     fun analyze(
         rmsEnvelope: List<Float>,
         hopMs: Double,
@@ -32,45 +40,99 @@ object BeatAnalyzer {
         require(peak > 1e-6f) { "Audio appears silent; no beat energy detected" }
         for (i in novelty.indices) novelty[i] /= peak
 
-        val minLag = (60_000.0 / (maxBpm * hopMs)).toInt().coerceAtLeast(1)
-        val maxLag = (60_000.0 / (minBpm * hopMs)).toInt().coerceAtMost(novelty.size / 2)
-        require(maxLag >= minLag) { "Audio is too short for the selected BPM range" }
+        val windowFrames = (WINDOW_MS / hopMs).toInt().coerceAtLeast(32)
+        val stepFrames = (STEP_MS / hopMs).toInt().coerceAtLeast(1)
+        val segments = ArrayList<TempoSegment>()
+        val candidates = ArrayList<Pair<Long, Double>>()
+        var start = 0
+        while (start < novelty.size) {
+            val end = (start + windowFrames).coerceAtMost(novelty.size)
+            if (end - start >= (6_000.0 / hopMs).toInt()) {
+                val local = novelty.copyOfRange(start, end)
+                val estimate = estimateWindow(local, hopMs, minBpm, maxBpm)
+                if (estimate != null) {
+                    val startMs = (start * hopMs).toLong()
+                    val endMs = (end * hopMs).toLong()
+                    segments += TempoSegment(startMs, endMs, estimate.bpm, estimate.confidence)
+                    var frame = start + estimate.phase
+                    while (frame < end) {
+                        val time = (frame * hopMs).toLong()
+                        if (time >= 0L) candidates += time to estimate.confidence.toDouble()
+                        frame += estimate.period
+                    }
+                }
+            }
+            if (end == novelty.size) break
+            start += stepFrames
+        }
+        require(segments.isNotEmpty()) { "Could not find a stable beat" }
 
+        val merged = mergeBeatCandidates(candidates, hopMs, segments)
+        require(merged.size >= 2) { "Not enough repeated beats were detected" }
+        val weightedBpm = segments.map { it.bpm }.sorted()[segments.size / 2]
+        val confidence = segments.map { it.confidence }.average().toFloat().coerceIn(0f, 1f)
+        return BeatAnalysis(weightedBpm, confidence, merged, segments)
+    }
+
+    private data class WindowEstimate(
+        val bpm: Int,
+        val confidence: Float,
+        val period: Int,
+        val phase: Int
+    )
+
+    private fun estimateWindow(
+        values: FloatArray,
+        hopMs: Double,
+        minBpm: Int,
+        maxBpm: Int
+    ): WindowEstimate? {
+        val minLag = (60_000.0 / (maxBpm * hopMs)).toInt().coerceAtLeast(1)
+        val maxLag = (60_000.0 / (minBpm * hopMs)).toInt().coerceAtMost(values.size / 2)
+        if (maxLag < minLag) return null
         val correlations = DoubleArray(maxLag + 1)
-        for (lag in minLag..maxLag) correlations[lag] = normalizedCorrelation(novelty, lag)
+        for (lag in minLag..maxLag) correlations[lag] = normalizedCorrelation(values, lag)
 
         var bestLag = -1
         var bestScore = Double.NEGATIVE_INFINITY
         for (lag in minLag..maxLag) {
             val fundamental = correlations[lag]
             if (fundamental <= 0.0) continue
-            // Favor a pulse whose subdivisions and repeated beats agree with it.
             val half = if (lag / 2 >= minLag) correlations[lag / 2] else 0.0
             val double = if (lag * 2 <= maxLag) correlations[lag * 2] else 0.0
-            val score = fundamental + 0.18 * half + 0.22 * double
+            val score = fundamental + 0.15 * half + 0.20 * double
             if (score > bestScore) {
                 bestScore = score
                 bestLag = lag
             }
         }
-        require(bestLag > 0 && bestScore.isFinite()) { "Could not find a stable beat" }
+        if (bestLag <= 0 || !bestScore.isFinite()) return null
+        val phase = estimatePhase(values, bestLag)
+        val bpm = (60_000.0 / (bestLag * hopMs)).toInt().coerceIn(minBpm, maxBpm)
+        val lengthFactor = (values.size / (bestLag * 4.0)) / (1.0 + values.size / (bestLag * 4.0))
+        val confidence = (correlations[bestLag] * lengthFactor).coerceIn(0.0, 1.0).toFloat()
+        return WindowEstimate(bpm, confidence, bestLag, phase)
+    }
 
-        val phase = estimatePhase(novelty, bestLag)
-        val firstFrame = findFirstOnset(novelty, phase, bestLag)
-        val intervalMs = bestLag * hopMs
-        val bpm = (60_000.0 / intervalMs).toInt().coerceIn(minBpm, maxBpm)
-        val durationMs = rmsEnvelope.size * hopMs
-        val beats = buildList {
-            var time = firstFrame * hopMs
-            while (time < durationMs) {
-                add(time.toLong())
-                time += intervalMs
+    private fun mergeBeatCandidates(
+        candidates: List<Pair<Long, Double>>,
+        hopMs: Double,
+        segments: List<TempoSegment>
+    ): List<Long> {
+        val sorted = candidates.sortedBy { it.first }
+        val result = ArrayList<Long>()
+        val typicalPeriod = segments.map { 60_000.0 / it.bpm }.average()
+        val mergeDistance = (typicalPeriod * 0.30).toLong().coerceAtLeast((hopMs * 2).toLong())
+        var group = ArrayList<Pair<Long, Double>>()
+        for (candidate in sorted) {
+            if (group.isNotEmpty() && candidate.first - group.last().first > mergeDistance) {
+                result += group.maxBy { it.second }.first
+                group = ArrayList()
             }
+            group += candidate
         }
-        val confidence = (correlations[bestLag] * (1.0 - 1.0 / (1.0 + novelty.size / (bestLag * 4.0))))
-            .coerceIn(0.0, 1.0).toFloat()
-        require(beats.size >= 2) { "Not enough repeated beats were detected" }
-        return BeatAnalysis(bpm, confidence, beats)
+        if (group.isNotEmpty()) result += group.maxBy { it.second }.first
+        return result.distinct().sorted()
     }
 
     private fun buildNovelty(envelope: List<Float>): FloatArray {
@@ -84,9 +146,7 @@ object BeatAnalyzer {
                 count++
             }
             val baseline = if (count == 0) 0.0 else floor / count
-            // Square-root compression prevents a few loud transients dominating.
-            val rise = (envelope[i] - baseline.toFloat()).coerceAtLeast(0f)
-            result[i] = sqrt(rise.toDouble()).toFloat()
+            result[i] = sqrt((envelope[i] - baseline.toFloat()).coerceAtLeast(0f).toDouble()).toFloat()
         }
         return result
     }
@@ -114,7 +174,6 @@ object BeatAnalyzer {
         var bestPhase = 0
         var bestEnergy = Double.NEGATIVE_INFINITY
         for (phase in 0 until period) {
-            // A small circular window tolerates onset energy split across frame edges.
             val energy = folded[phase] +
                 folded[(phase - 1 + period) % period] * 0.5 +
                 folded[(phase + 1) % period] * 0.5
@@ -126,43 +185,26 @@ object BeatAnalyzer {
         return bestPhase
     }
 
-    private fun findFirstOnset(values: FloatArray, phase: Int, period: Int): Int {
-        var bestIndex = phase.coerceAtMost(values.lastIndex)
-        var bestValue = 0f
-        var beat = phase
-        while (beat < values.size) {
-            val from = (beat - 2).coerceAtLeast(0)
-            val until = (beat + 3).coerceAtMost(values.size)
-            for (index in from until until) {
-                if (values[index] > bestValue) {
-                    bestValue = values[index]
-                    bestIndex = index
-                }
-            }
-            if (bestValue > 0.08f) return bestIndex
-            beat += period
-        }
-        return bestIndex
-    }
-
     fun createChart(analysis: BeatAnalysis, durationMs: Long? = null): List<ChartNote> {
         val lanes = listOf(
             DanceLane.LEFT, DanceLane.UP, DanceLane.RIGHT, DanceLane.DOWN,
             DanceLane.LEFT, DanceLane.RIGHT, DanceLane.UP, DanceLane.DOWN
         )
-        val beatTimes = if (
-            durationMs != null && durationMs > 0 && analysis.beatTimesMs.size >= 2
-        ) {
-            val interval = analysis.beatTimesMs[1] - analysis.beatTimesMs[0]
-            if (interval > 0) buildList {
-                var time = analysis.beatTimesMs.first()
-                while (time < durationMs) {
-                    add(time)
-                    time += interval
+        val times = analysis.beatTimesMs.toMutableList()
+        val target = durationMs ?: 0L
+        if (target > 0L && times.isNotEmpty()) {
+            val lastSegment = analysis.tempoSegments.lastOrNull()
+            val interval = lastSegment?.let { 60_000L / it.bpm }
+                ?: (times.zipWithNext().map { it.second - it.first }.filter { it > 0 }.average().toLong())
+            if (interval > 0L) {
+                var next = times.last() + interval
+                while (next < target) {
+                    times += next
+                    next += interval
                 }
-            } else analysis.beatTimesMs
-        } else analysis.beatTimesMs
-        return beatTimes.mapIndexed { index, time ->
+            }
+        }
+        return times.distinct().sorted().mapIndexed { index, time ->
             ChartNote(index, time, lanes[index % lanes.size])
         }
     }
