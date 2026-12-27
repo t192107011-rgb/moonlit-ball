@@ -11,6 +11,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import org.kc7bfi.jflac.FLACDecoder
+import org.kc7bfi.jflac.PCMProcessor
+import org.kc7bfi.jflac.metadata.StreamInfo
+import org.kc7bfi.jflac.util.ByteData
 import java.nio.ByteOrder
 import kotlin.coroutines.coroutineContext
 
@@ -31,6 +35,13 @@ suspend fun analyzeAudioFile(
     analysisLimitMs: Long = 90_000L
 ): AudioTrackAnalysis = withContext(Dispatchers.IO) {
     require(analysisLimitMs in 15_000L..180_000L)
+    val selectedName = uri.lastPathSegment.orEmpty().lowercase()
+    val selectedMime = context.contentResolver.getType(uri).orEmpty().lowercase()
+    if (selectedName.endsWith(".flac") || selectedMime == "audio/flac" ||
+        selectedMime == "audio/x-flac"
+    ) {
+        return@withContext analyzeFlacAudio(context, uri, analysisLimitMs)
+    }
 
     var extractor = MediaExtractor()
     var codec: MediaCodec? = null
@@ -230,4 +241,121 @@ suspend fun analyzeAudioFile(
         extractor.release()
         stagedCopy?.delete()
     }
+}
+
+
+/**
+ * FLAC uses a pure-Java decoder rather than Android MediaExtractor/MediaCodec.
+ * PCM is streamed directly into the same feature and beat analysis pipeline.
+ */
+private suspend fun analyzeFlacAudio(
+    context: Context,
+    uri: Uri,
+    analysisLimitMs: Long
+): AudioTrackAnalysis {
+    var sampleRate = 0
+    var channels = 0
+    var bitsPerSample = 0
+    var frameCount = 0L
+    var blockFrames = 0
+    val framesPerBlock = 1024
+    var sampleWindow = DoubleArray(framesPerBlock)
+    var featureExtractor: FrequencyFeatureExtractor? = null
+    val envelope = ArrayList<Float>()
+    val lowEnvelope = ArrayList<Float>()
+    val midEnvelope = ArrayList<Float>()
+    val highEnvelope = ArrayList<Float>()
+    var totalSamples = 0L
+    val limitFrames = Long.MAX_VALUE
+
+    val input = context.contentResolver.openInputStream(uri)
+        ?: throw IllegalArgumentException("无法打开所选 FLAC 文件。")
+    input.use { stream ->
+        val decoder = FLACDecoder(stream)
+        decoder.addPCMProcessor(object : PCMProcessor {
+            override fun processStreamInfo(info: StreamInfo) {
+                sampleRate = info.sampleRate
+                channels = info.channels
+                bitsPerSample = info.bitsPerSample
+                totalSamples = info.totalSamples
+                require(sampleRate in 8_000..384_000 && channels in 1..8) {
+                    "FLAC 文件的采样率或声道数不受支持。"
+                }
+                require(bitsPerSample == 8 || bitsPerSample == 16 || bitsPerSample == 24) {
+                    "暂不支持该 FLAC 位深：${bitsPerSample} bit。支持 8/16/24 bit。"
+                }
+                featureExtractor = FrequencyFeatureExtractor(sampleRate, framesPerBlock)
+            }
+
+            override fun processPCM(pcm: ByteData) {
+                coroutineContext.ensureActive()
+                val extractor = featureExtractor
+                    ?: throw IllegalStateException("FLAC 缺少 StreamInfo 元数据。")
+                val bytesPerSample = bitsPerSample / 8
+                val frameBytes = channels * bytesPerSample
+                val data = pcm.data
+                var offset = 0
+                while (offset + frameBytes <= pcm.len &&
+                    frameCount < analysisLimitMs * sampleRate / 1000L
+                ) {
+                    var mono = 0.0
+                    repeat(channels) {
+                        val value = when (bitsPerSample) {
+                            8 -> ((data[offset].toInt() and 0xff) - 128) / 128.0.also { offset += 1 }
+                            16 -> {
+                                val raw = (data[offset].toInt() and 0xff) or
+                                    (data[offset + 1].toInt() shl 8)
+                                offset += 2
+                                raw.toShort().toDouble() / 32768.0
+                            }
+                            else -> {
+                                var raw = (data[offset].toInt() and 0xff) or
+                                    ((data[offset + 1].toInt() and 0xff) shl 8) or
+                                    (data[offset + 2].toInt() shl 16)
+                                if (raw and 0x800000 != 0) raw = raw or -0x1000000
+                                offset += 3
+                                raw / 8388608.0
+                            }
+                        }
+                        mono += value / channels
+                    }
+                    sampleWindow[blockFrames++] = mono
+                    frameCount++
+                    if (blockFrames == framesPerBlock) {
+                        val feature = extractor.analyze(sampleWindow)
+                        envelope += feature.broadband
+                        lowEnvelope += feature.low
+                        midEnvelope += feature.mid
+                        highEnvelope += feature.high
+                        blockFrames = 0
+                    }
+                }
+            }
+        })
+        decoder.decode()
+    }
+
+    val extractor = featureExtractor
+        ?: throw IllegalArgumentException("文件不是有效的 FLAC 音频流，未找到 StreamInfo。")
+    if (blockFrames > 0) {
+        sampleWindow.fill(0.0, blockFrames, framesPerBlock)
+        val feature = extractor.analyze(sampleWindow)
+        envelope += feature.broadband
+        lowEnvelope += feature.low
+        midEnvelope += feature.mid
+        highEnvelope += feature.high
+    }
+    val minimumAnalysisFrames = (8_000.0 * sampleRate / (framesPerBlock * 1000.0)).toInt()
+    require(envelope.size >= minimumAnalysisFrames) {
+        "有效 FLAC 音频不足 8 秒，无法可靠估算节拍。请使用更长片段，或改用手动 BPM 制谱。"
+    }
+    val beatAnalysis = BeatAnalyzer.analyze(
+        BeatFeatureEnvelope(envelope, lowEnvelope, midEnvelope, highEnvelope),
+        framesPerBlock * 1000.0 / sampleRate
+    )
+    val durationMs = if (totalSamples > 0L) totalSamples * 1000L / sampleRate else null
+    return AudioTrackAnalysis(
+        beatAnalysis,
+        BeatAnalyzer.createChart(beatAnalysis, durationMs)
+    )
 }
