@@ -5,6 +5,7 @@ import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.os.SystemClock
 import android.net.Uri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -73,10 +74,14 @@ suspend fun analyzeAudioFile(
         val framesPerBlock = 1024
         val limitFrames = analysisLimitMs * sampleRate / 1000L
         val info = MediaCodec.BufferInfo()
+        var lastProgressAt = SystemClock.elapsedRealtime()
 
         stage = "解码 PCM 音频数据"
         while (!outputDone && frameCount < limitFrames) {
             coroutineContext.ensureActive()
+            if (SystemClock.elapsedRealtime() - lastProgressAt > 30_000L) {
+                throw IllegalStateException("解码器连续 30 秒没有处理进展，可能不支持该音频编码。")
+            }
 
             if (!inputDone) {
                 val inputIndex = codec.dequeueInputBuffer(10_000)
@@ -94,6 +99,7 @@ suspend fun analyzeAudioFile(
                             inputIndex, 0, size, extractor.sampleTime, 0
                         )
                         extractor.advance()
+                        lastProgressAt = SystemClock.elapsedRealtime()
                     }
                 }
             }
@@ -103,12 +109,18 @@ suspend fun analyzeAudioFile(
                     val outputFormat = codec.outputFormat
                     sampleRate = outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                     channels = outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                    require(sampleRate > 0 && channels in 1..8) { "解码器返回了无效的采样率或声道数。" }
                     if (outputFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
                         pcmEncoding = outputFormat.getInteger(MediaFormat.KEY_PCM_ENCODING)
                     }
+                    require(pcmEncoding in setOf(AudioFormat.ENCODING_PCM_FLOAT, AudioFormat.ENCODING_PCM_8BIT, AudioFormat.ENCODING_PCM_16BIT)) {
+                        "暂不支持解码器输出的 PCM 格式：$pcmEncoding"
+                    }
+                    lastProgressAt = SystemClock.elapsedRealtime()
                 }
                 MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
                 else -> if (outputIndex >= 0) {
+                    lastProgressAt = SystemClock.elapsedRealtime()
                     val output = codec.getOutputBuffer(outputIndex)
                     if (output != null && info.size > 0) {
                         output.position(info.offset)
