@@ -19,6 +19,25 @@ class BeatAnalyzerTest {
         assertEquals(listOf(100L, 450L, 800L), merged)
     }
 
+    @Test fun subdivisionRejectsWeakTransientNoise() {
+        val novelty = FloatArray(101) { 0.10f }
+        novelty[50] = 0.22f
+        val subdivisions = BeatAnalyzer.detectSubdivisionOnsets(
+            novelty, 10.0, listOf(0L, 1_000L)
+        )
+        assertTrue(subdivisions.isEmpty())
+    }
+
+    @Test fun subdivisionKeepsOneClearStrongOffbeatPerBeat() {
+        val novelty = FloatArray(201) { 0.08f }
+        novelty[50] = 0.70f
+        novelty[150] = 0.65f
+        val subdivisions = BeatAnalyzer.detectSubdivisionOnsets(
+            novelty, 10.0, listOf(0L, 1_000L, 2_000L)
+        )
+        assertEquals(listOf(500L, 1_500L), subdivisions)
+    }
+
     @Test fun estimatesTempoFromRegularPulseEnvelope() {
         val hopMs = 10.0
         val envelope = MutableList(2400) { 0.02f }
