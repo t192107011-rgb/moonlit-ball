@@ -341,7 +341,7 @@ private fun DanceScreen(
                 val previousMisses = state.miss
                 state = engine.advance(player.currentPosition)
                 if (state.miss > previousMisses && soundEnabled) soundEffects.play(Judgement.MISS)
-                delay(33)
+                delay(16)
             }
         }
     }
@@ -463,14 +463,14 @@ private fun DanceScreen(
 }
 
 private fun dancePoint(note: ChartNote): Pair<Float, Float> {
-    // A fixed choreography cycle: targets progress through the ballroom instead
-    // of jumping to a pseudo-random location derived from the lane hash.
-    val points = listOf(
-        0.18f to 0.28f, 0.50f to 0.22f, 0.82f to 0.28f,
-        0.24f to 0.48f, 0.76f to 0.48f,
-        0.18f to 0.68f, 0.50f to 0.62f, 0.82f to 0.68f
-    )
-    return points[Math.floorMod(note.id, points.size)]
+    // Cue position follows its musical accent, not its generated ID. Inserting
+    // one syncopation therefore cannot shift every later cue around the floor.
+    return when (note.lane) {
+        DanceLane.LEFT -> 0.24f to 0.42f
+        DanceLane.UP -> 0.50f to 0.28f
+        DanceLane.RIGHT -> 0.76f to 0.42f
+        DanceLane.DOWN -> 0.50f to 0.62f
+    }
 }
 
 @Composable
@@ -625,7 +625,15 @@ private fun RhythmTargets(
             if (remaining in -180f..2200f) {
                 val (nx, ny) = dancePoint(note)
                 val center = androidx.compose.ui.geometry.Offset(size.width * nx, size.height * ny)
-                val base = if (note.id % 2 == 0) Color(0xFFFFD36E) else Color(0xFF75C9F4)
+                val base = when (note.accent) {
+                    com.moonlitball.rhythm.BeatAccent.KICK,
+                    com.moonlitball.rhythm.BeatAccent.CYMBAL -> Color(0xFFFFD36E)
+                    com.moonlitball.rhythm.BeatAccent.SNARE,
+                    com.moonlitball.rhythm.BeatAccent.SYNCOPATION -> Color(0xFF75C9F4)
+                    com.moonlitball.rhythm.BeatAccent.NORMAL ->
+                        if (note.lane == DanceLane.LEFT || note.lane == DanceLane.DOWN) Color(0xFFFFD36E)
+                        else Color(0xFF75C9F4)
+                }
                 val progress = (1f - (remaining.coerceAtLeast(0f) / 2200f)).coerceIn(0f, 1f)
                 val innerRadius = 15.dp.toPx()
                 val outerRadius = innerRadius + (1f - progress) * 70.dp.toPx()
