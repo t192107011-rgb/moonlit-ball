@@ -119,8 +119,9 @@ object BeatAnalyzer {
 
     /**
      * Finds at most one clear off-beat transient between adjacent detected beats.
-     * A candidate must be a local peak, exceed a normalized floor, and stand
-     * clearly above the interval's average novelty to avoid filling quiet gaps.
+     * A candidate must be a local peak, exceed a conservative normalized floor,
+     * and stand well above the interval's average novelty. This intentionally
+     * favors sparse, obvious syncopations over filling every quiet gap.
      */
     internal fun detectSubdivisionOnsets(
         novelty: FloatArray,
@@ -151,7 +152,7 @@ object BeatAnalyzer {
             for (i in candidateStart..candidateEnd) {
                 val value = novelty[i]
                 val isPeak = value >= novelty[i - 1] && value > novelty[i + 1]
-                if (isPeak && value >= 0.25f && value >= average * 2.0f && value > bestValue) {
+                if (isPeak && value >= 0.30f && value >= average * 2.5f && value > bestValue) {
                     bestIndex = i
                     bestValue = value
                 }
