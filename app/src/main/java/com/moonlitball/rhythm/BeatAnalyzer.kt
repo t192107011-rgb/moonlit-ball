@@ -21,7 +21,8 @@ data class BeatAnalysis(
     val confidence: Float,
     val beatTimesMs: List<Long>,
     val tempoSegments: List<TempoSegment> = emptyList(),
-    val beatAccents: List<BeatAccent> = emptyList()
+    val beatAccents: List<BeatAccent> = emptyList(),
+    val subdivisionTimesMs: List<Long> = emptyList()
 )
 
 /**
@@ -94,7 +95,8 @@ object BeatAnalyzer {
             val index = (timeMs / hopMs).toInt().coerceIn(0, features.low.lastIndex)
             classifyAccent(features, index)
         }
-        return BeatAnalysis(weightedBpm, confidence, merged, segments, accents)
+        val subdivisions = detectSubdivisionOnsets(novelty, hopMs, merged)
+        return BeatAnalysis(weightedBpm, confidence, merged, segments, accents, subdivisions)
     }
 
     private fun classifyAccent(features: BeatFeatureEnvelope, index: Int): BeatAccent {
@@ -112,6 +114,51 @@ object BeatAnalyzer {
             midShare >= 0.42f -> BeatAccent.SNARE
             else -> BeatAccent.NORMAL
         }
+    }
+
+
+    /**
+     * Finds at most one clear off-beat transient between adjacent detected beats.
+     * A candidate must be a local peak, exceed a normalized floor, and stand
+     * clearly above the interval's average novelty to avoid filling quiet gaps.
+     */
+    internal fun detectSubdivisionOnsets(
+        novelty: FloatArray,
+        hopMs: Double,
+        beatTimesMs: List<Long>
+    ): List<Long> {
+        if (novelty.size < 3 || hopMs <= 0.0 || beatTimesMs.size < 2) return emptyList()
+        val result = ArrayList<Long>()
+        for ((startMs, endMs) in beatTimesMs.zipWithNext()) {
+            val intervalMs = endMs - startMs
+            if (intervalMs <= 0L) continue
+            val start = (startMs / hopMs).toInt().coerceAtLeast(0)
+            val end = (endMs / hopMs).toInt().coerceAtMost(novelty.lastIndex)
+            if (end - start < 5) continue
+            val margin = ((end - start) * 0.20).toInt().coerceAtLeast(1)
+            val candidateStart = start + margin
+            val candidateEnd = end - margin
+            if (candidateEnd <= candidateStart) continue
+            var sum = 0.0
+            var count = 0
+            for (i in start..end) {
+                sum += novelty[i]
+                count++
+            }
+            val average = (sum / count).toFloat()
+            var bestIndex = -1
+            var bestValue = 0f
+            for (i in candidateStart..candidateEnd) {
+                val value = novelty[i]
+                val isPeak = value >= novelty[i - 1] && value > novelty[i + 1]
+                if (isPeak && value >= 0.25f && value >= average * 2.0f && value > bestValue) {
+                    bestIndex = i
+                    bestValue = value
+                }
+            }
+            if (bestIndex >= 0) result += (bestIndex * hopMs).toLong()
+        }
+        return result.distinct().sorted()
     }
 
     private fun combineBands(features: BeatFeatureEnvelope): List<Float> {
@@ -262,14 +309,19 @@ object BeatAnalyzer {
                 }
             }
         }
-        val accentsByTime = analysis.beatTimesMs.zip(analysis.beatAccents)
-            .toMap()
-        return times.distinct().sorted().mapIndexed { index, time ->
-            val accent = accentsByTime[time] ?: BeatAccent.NORMAL
+        val accentsByTime = analysis.beatTimesMs.zip(analysis.beatAccents).toMap()
+        val subdivisionSet = analysis.subdivisionTimesMs.toSet()
+        val allTimes = (times + subdivisionSet).distinct().sorted()
+        return allTimes.mapIndexed { index, time ->
+            val accent = when {
+                time in subdivisionSet -> BeatAccent.SYNCOPATION
+                else -> accentsByTime[time] ?: BeatAccent.NORMAL
+            }
             val lane = when (accent) {
                 BeatAccent.KICK -> DanceLane.DOWN
                 BeatAccent.SNARE -> DanceLane.LEFT
                 BeatAccent.CYMBAL -> DanceLane.RIGHT
+                BeatAccent.SYNCOPATION -> if (index % 2 == 0) DanceLane.UP else DanceLane.RIGHT
                 BeatAccent.NORMAL -> lanes[index % lanes.size]
             }
             ChartNote(index, time, lane, accent)
