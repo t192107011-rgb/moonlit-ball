@@ -6,12 +6,15 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.nio.ByteOrder
 import kotlin.coroutines.coroutineContext
 import kotlin.math.sqrt
+
+class AudioAnalysisException(val stage: String, message: String, cause: Throwable? = null) : Exception(message, cause)
 
 data class AudioTrackAnalysis(
     val beatAnalysis: BeatAnalysis,
@@ -31,7 +34,9 @@ suspend fun analyzeAudioFile(
 
     val extractor = MediaExtractor()
     var codec: MediaCodec? = null
+    var stage = "读取音频文件"
     try {
+        stage = "读取音频文件"
         extractor.setDataSource(context, uri, null)
         var audioTrack = -1
         var audioFormat: MediaFormat? = null
@@ -44,8 +49,9 @@ suspend fun analyzeAudioFile(
                 break
             }
         }
-        require(audioTrack >= 0 && audioFormat != null) { "No supported audio track found" }
+        require(audioTrack >= 0 && audioFormat != null) { "没有找到可解码的音轨。请确认文件包含音频轨道。" }
 
+        stage = "初始化音频解码器"
         val mime = audioFormat.getString(MediaFormat.KEY_MIME)!!
         val trackDurationMs = if (audioFormat.containsKey(MediaFormat.KEY_DURATION)) {
             (audioFormat.getLong(MediaFormat.KEY_DURATION) / 1000L).coerceAtLeast(0L)
@@ -68,6 +74,7 @@ suspend fun analyzeAudioFile(
         val limitFrames = analysisLimitMs * sampleRate / 1000L
         val info = MediaCodec.BufferInfo()
 
+        stage = "解码 PCM 音频数据"
         while (!outputDone && frameCount < limitFrames) {
             coroutineContext.ensureActive()
 
@@ -142,13 +149,21 @@ suspend fun analyzeAudioFile(
         if (blockFrames > 0) {
             envelope += sqrt(blockEnergy / blockFrames).toFloat()
         }
-        require(envelope.size >= 32) { "Audio is too short to analyze" }
+        require(envelope.size >= 32) { "可读取的音频太短，至少需要约 1.5 秒有效音频。" }
+        stage = "识别节拍与 BPM"
         val hopMs = framesPerBlock * 1000.0 / sampleRate
         val beatAnalysis = BeatAnalyzer.analyze(envelope, hopMs)
         AudioTrackAnalysis(
             beatAnalysis,
             BeatAnalyzer.createChart(beatAnalysis, trackDurationMs.takeIf { it > 0L })
         )
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: AudioAnalysisException) {
+        throw error
+    } catch (error: Exception) {
+        val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+        throw AudioAnalysisException(stage, detail, error)
     } finally {
         try { codec?.stop() } catch (_: IllegalStateException) { }
         codec?.release()
