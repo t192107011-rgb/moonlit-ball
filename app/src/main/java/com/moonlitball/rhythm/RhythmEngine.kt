@@ -8,7 +8,7 @@ enum class DanceLane(val label: String) {
     LEFT("左"), DOWN("下"), UP("上"), RIGHT("右")
 }
 
-enum class BeatAccent { NORMAL, KICK, SNARE, CYMBAL }
+enum class BeatAccent { NORMAL, KICK, SNARE, CYMBAL, SYNCOPATION }
 
 enum class Judgement(val points: Int) {
     PERFECT(1000), GREAT(700), GOOD(400), MISS(0)
