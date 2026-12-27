@@ -41,6 +41,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.moonlitball.rhythm.DanceLane
 import com.moonlitball.rhythm.ChartNote
 import com.moonlitball.rhythm.analyzeAudioFile
+import com.moonlitball.rhythm.AudioAnalysisException
+import com.moonlitball.rhythm.createManualChart
 import com.moonlitball.rhythm.Judgement
 import com.moonlitball.rhythm.RhythmEngine
 import com.moonlitball.rhythm.RhythmSnapshot
@@ -82,6 +84,7 @@ private fun MoonlitApp() {
     var analysisLabel by remember { mutableStateOf("尚未分析节拍") }
     var isAnalyzing by remember { mutableStateOf(false) }
     var calibrationOffsetMs by remember { mutableStateOf(0) }
+    var manualBpm by remember { mutableStateOf(120) }
     val scope = rememberCoroutineScope()
 
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -144,6 +147,12 @@ private fun MoonlitApp() {
                         songName, isPlaying, position, duration, songUri != null,
                         calibrationOffsetMs = calibrationOffsetMs,
                         onCalibrationOffsetChange = { calibrationOffsetMs = it },
+                        manualBpm = manualBpm,
+                        onManualBpmChange = { manualBpm = it },
+                        onManualChart = {
+                            analyzedChart = createManualChart(manualBpm, duration)
+                            analysisLabel = "手动 BPM：$manualBpm · 已生成 ${analyzedChart?.size ?: 0} 个舞步"
+                        },
                         onImport = { audioPicker.launch(arrayOf("audio/*")) },
                         onPlay = { if (player.isPlaying) player.pause() else player.play() },
                         onAnalyze = {
@@ -156,8 +165,10 @@ private fun MoonlitApp() {
                                         val result = analyzeAudioFile(context, selectedUri)
                                         analyzedChart = result.chart
                                         analysisLabel = "检测 BPM：${result.beatAnalysis.bpm} · 置信度 ${(result.beatAnalysis.confidence * 100).toInt()}% · ${result.chart.size} 个舞步"
+                                    } catch (error: AudioAnalysisException) {
+                                        analysisLabel = "分析失败（${error.stage}）：${error.message}"
                                     } catch (error: Exception) {
-                                        analysisLabel = "分析失败：${error.message ?: "音频格式暂不支持"}"
+                                        analysisLabel = "分析失败（未知阶段）：${error.message ?: error.javaClass.simpleName}"
                                     } finally {
                                         isAnalyzing = false
                                     }
@@ -189,6 +200,7 @@ private fun MoonlitApp() {
 private fun HomeScreen(
     songName: String, isPlaying: Boolean, position: Long, duration: Long, hasSong: Boolean,
     calibrationOffsetMs: Int, onCalibrationOffsetChange: (Int) -> Unit,
+    manualBpm: Int, onManualBpmChange: (Int) -> Unit, onManualChart: () -> Unit,
     onImport: () -> Unit, onPlay: () -> Unit, onAnalyze: () -> Unit,
     analysisLabel: String, isAnalyzing: Boolean, onStartDance: () -> Unit
 ) {
@@ -232,7 +244,25 @@ private fun HomeScreen(
         ) { Text(if (isAnalyzing) "正在分析…" else "分析歌曲节拍") }
         Spacer(Modifier.height(6.dp))
         Text(analysisLabel, color = if (analysisLabel.startsWith("分析失败")) Color(0xFFFF8B9A) else Muted, fontSize = 10.sp, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("手动 BPM（自动分析失败时使用）", color = Gold, fontSize = 11.sp)
+            Text("$manualBpm", color = Color.White, fontSize = 11.sp)
+        }
+        Slider(
+            value = manualBpm.toFloat(),
+            onValueChange = { onManualBpmChange(it.toInt()) },
+            valueRange = 60f..180f,
+            steps = 119,
+            modifier = Modifier.fillMaxWidth().height(28.dp)
+        )
+        OutlinedButton(
+            onClick = onManualChart,
+            enabled = hasSong && !isAnalyzing,
+            modifier = Modifier.fillMaxWidth().height(42.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = Lavender)
+        ) { Text("按 $manualBpm BPM 生成备用谱") }
+        Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("判定偏移", color = Gold, fontSize = 11.sp)
             Text("${if (calibrationOffsetMs > 0) "+" else ""}${calibrationOffsetMs} ms", color = Color.White, fontSize = 11.sp)
@@ -250,7 +280,7 @@ private fun HomeScreen(
             onClick = onStartDance, enabled = hasSong && !isAnalyzing,
             modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Gold, disabledContainerColor = Color(0xFF514B42))
-        ) { Text(if (analysisLabel.startsWith("检测 BPM")) "使用分析谱进入舞会" else "使用演示谱进入舞会", color = Night, fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp) }
+        ) { Text(if (analysisLabel.startsWith("检测 BPM") || analysisLabel.startsWith("手动 BPM")) "使用已生成谱进入舞会" else "使用演示谱进入舞会", color = Night, fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp) }
         Spacer(Modifier.height(18.dp))
         Text("节奏 · 舞步 · 默契", color = Color(0xFF77758F), fontSize = 11.sp, letterSpacing = 3.sp)
     }
