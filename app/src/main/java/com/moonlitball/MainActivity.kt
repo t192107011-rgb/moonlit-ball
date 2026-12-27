@@ -1,6 +1,8 @@
 package com.moonlitball
 
 import android.net.Uri
+import org.json.JSONArray
+import org.json.JSONObject
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -56,6 +58,30 @@ private val Gold = Color(0xFFE8C982)
 private val Lavender = Color(0xFFB8A7F5)
 private val Muted = Color(0xFFAAA9C4)
 
+private data class ImportedTrack(val uri: String, val title: String)
+private const val HISTORY_PREFS = "moonlit_library"
+private const val HISTORY_KEY = "import_history"
+
+private fun loadImportHistory(context: android.content.Context): List<ImportedTrack> = try {
+    val raw = context.getSharedPreferences(HISTORY_PREFS, android.content.Context.MODE_PRIVATE)
+        .getString(HISTORY_KEY, "[]") ?: "[]"
+    val json = JSONArray(raw)
+    (0 until json.length()).mapNotNull { index ->
+        val item = json.optJSONObject(index) ?: return@mapNotNull null
+        val uri = item.optString("uri").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        ImportedTrack(uri, item.optString("title").ifBlank { "已导入音乐" })
+    }
+} catch (_: Exception) { emptyList() }
+
+private fun saveImportHistory(context: android.content.Context, tracks: List<ImportedTrack>) {
+    val json = JSONArray()
+    tracks.take(30).forEach { track ->
+        json.put(JSONObject().put("uri", track.uri).put("title", track.title))
+    }
+    context.getSharedPreferences(HISTORY_PREFS, android.content.Context.MODE_PRIVATE)
+        .edit().putString(HISTORY_KEY, json.toString()).apply()
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,6 +99,7 @@ private fun MoonlitApp() {
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
         ExoPlayer.Builder(context, renderers).build()
     }
+    val importHistory = remember { mutableStateListOf<ImportedTrack>().apply { addAll(loadImportHistory(context)) } }
     var songName by remember { mutableStateOf("尚未选择舞曲") }
     var songUri by remember { mutableStateOf<Uri?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -94,10 +121,14 @@ private fun MoonlitApp() {
                     uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             } catch (_: SecurityException) { }
+            val displayName = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')?.takeIf { it.isNotBlank() } ?: "已导入舞曲"
             songUri = uri
+            importHistory.removeAll { it.uri == uri.toString() }
+            importHistory.add(0, ImportedTrack(uri.toString(), displayName))
+            saveImportHistory(context, importHistory)
             analyzedChart = null
             analysisLabel = "尚未分析节拍 · 可先使用演示谱"
-            songName = uri.lastPathSegment?.substringAfterLast('/') ?: "已导入舞曲"
+            songName = displayName
             player.setMediaItem(MediaItem.fromUri(uri))
             player.prepare()
         }
@@ -145,6 +176,16 @@ private fun MoonlitApp() {
                 } else {
                     HomeScreen(
                         songName, isPlaying, position, duration, songUri != null,
+                        history = importHistory.toList(),
+                        onSelectHistory = { track ->
+                            val selected = Uri.parse(track.uri)
+                            songUri = selected
+                            songName = track.title
+                            analyzedChart = null
+                            analysisLabel = "已从导入历史载入 · 尚未分析节拍"
+                            player.setMediaItem(MediaItem.fromUri(selected))
+                            player.prepare()
+                        },
                         calibrationOffsetMs = calibrationOffsetMs,
                         onCalibrationOffsetChange = { calibrationOffsetMs = it },
                         manualBpm = manualBpm,
@@ -201,90 +242,69 @@ private fun MoonlitApp() {
 @Composable
 private fun HomeScreen(
     songName: String, isPlaying: Boolean, position: Long, duration: Long, hasSong: Boolean,
+    history: List<ImportedTrack>, onSelectHistory: (ImportedTrack) -> Unit,
     calibrationOffsetMs: Int, onCalibrationOffsetChange: (Int) -> Unit,
     manualBpm: Int, onManualBpmChange: (Int) -> Unit, onManualChart: () -> Unit,
     onImport: () -> Unit, onPlay: () -> Unit, onAnalyze: () -> Unit,
     analysisLabel: String, isAnalyzing: Boolean, onStartDance: () -> Unit
 ) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text("MOONLIT BALL", color = Gold, fontSize = 12.sp, letterSpacing = 5.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(18.dp))
-        Text("月 下 舞 会", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Light)
-        Text("在月光与乐声中，开启今夜的舞会", color = Muted, fontSize = 13.sp)
-        Spacer(Modifier.height(30.dp))
-        BallroomEmblem()
-        Spacer(Modifier.height(28.dp))
-        CardPanel {
-            Text("我的舞曲", color = Gold, fontSize = 13.sp, letterSpacing = 2.sp)
+    Row(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(0.40f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Text("MOONLIT BALL", color = Gold, fontSize = 11.sp, letterSpacing = 4.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Text("月 下 舞 会", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Light)
+            Text("在月光与乐声中，开启今夜的舞会", color = Muted, fontSize = 11.sp)
+            Spacer(Modifier.height(14.dp))
+            BallroomEmblem()
             Spacer(Modifier.height(12.dp))
-            Text(songName, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Text(if (hasSong) "本地音乐 · 原文件播放" else "支持 FLAC / WAV / MP3 / M4A / AAC / OGG", color = Muted, fontSize = 11.sp)
-            Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                    onClick = onImport, modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF39345F))
-                ) { Text("导入音乐", color = Color.White) }
-                Button(
-                    onClick = onPlay, enabled = hasSong, modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Gold, disabledContainerColor = Color(0xFF514B42))
-                ) { Text(if (isPlaying) "暂停试听" else "试听", color = Night) }
-            }
-            if (hasSong) {
+            Text("节奏 · 舞步 · 默契", color = Color(0xFF77758F), fontSize = 10.sp, letterSpacing = 3.sp)
+        }
+        Spacer(Modifier.width(18.dp))
+        Column(Modifier.weight(0.60f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            CardPanel {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("我的舞曲", color = Gold, fontSize = 13.sp, letterSpacing = 2.sp)
+                    Text("本地音乐库 · 最多保留 30 条", color = Muted, fontSize = 9.sp)
+                }
+                Spacer(Modifier.height(7.dp))
+                Text(songName, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(if (hasSong) "本地音乐 · 原文件播放" else "支持 FLAC / WAV / MP3 / M4A / AAC / OGG", color = Muted, fontSize = 10.sp)
+                if (hasSong) Text("${formatTime(position)} / ${formatTime(duration)}", color = Muted, fontSize = 10.sp)
                 Spacer(Modifier.height(8.dp))
-                Text("${formatTime(position)} / ${formatTime(duration)}", color = Muted, fontSize = 11.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onImport, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF39345F))) { Text("＋ 导入音乐", color = Color.White) }
+                    Button(onClick = onPlay, enabled = hasSong, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Gold, disabledContainerColor = Color(0xFF514B42))) { Text(if (isPlaying) "暂停试听" else "试听", color = Night) }
+                }
             }
+            if (history.isNotEmpty()) {
+                CardPanel {
+                    Text("最近导入", color = Gold, fontSize = 12.sp, letterSpacing = 1.sp)
+                    history.take(5).forEach { track ->
+                        TextButton(onClick = { onSelectHistory(track) }, modifier = Modifier.fillMaxWidth().height(32.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                            Text("♫  ${track.title}", color = Color.White, fontSize = 11.sp, maxLines = 1, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+            }
+            OutlinedButton(onClick = onAnalyze, enabled = hasSong && !isAnalyzing, modifier = Modifier.fillMaxWidth().height(40.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)) { Text(if (isAnalyzing) "正在分析…" else "分析歌曲节拍") }
+            Text(analysisLabel, color = if (analysisLabel.startsWith("分析失败")) Color(0xFFFF8B9A) else Muted, fontSize = 10.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("手动 BPM", color = Gold, fontSize = 10.sp)
+                Text("$manualBpm BPM", color = Color.White, fontSize = 10.sp)
+            }
+            Slider(value = manualBpm.toFloat(), onValueChange = { onManualBpmChange(it.toInt()) }, valueRange = 60f..180f, steps = 119, modifier = Modifier.fillMaxWidth().height(22.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onManualChart, enabled = hasSong && !isAnalyzing, modifier = Modifier.weight(1f).height(38.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = Lavender)) { Text("生成备用谱", fontSize = 11.sp) }
+                Button(onClick = onStartDance, enabled = hasSong && !isAnalyzing, modifier = Modifier.weight(1f).height(38.dp), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = Gold, disabledContainerColor = Color(0xFF514B42))) {
+                    Text(if (analysisLabel.startsWith("检测 BPM") || analysisLabel.startsWith("手动 BPM")) "进入舞会" else "使用演示谱", color = Night, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("判定偏移", color = Gold, fontSize = 10.sp)
+                Text("${if (calibrationOffsetMs > 0) "+" else ""}${calibrationOffsetMs} ms", color = Color.White, fontSize = 10.sp)
+            }
+            Slider(value = calibrationOffsetMs.toFloat(), onValueChange = { onCalibrationOffsetChange(it.toInt()) }, valueRange = -200f..200f, steps = 15, modifier = Modifier.fillMaxWidth().height(22.dp))
         }
-        Spacer(Modifier.height(10.dp))
-        OutlinedButton(
-            onClick = onAnalyze, enabled = hasSong && !isAnalyzing,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Gold)
-        ) { Text(if (isAnalyzing) "正在分析…" else "分析歌曲节拍") }
-        Spacer(Modifier.height(6.dp))
-        Text(analysisLabel, color = if (analysisLabel.startsWith("分析失败")) Color(0xFFFF8B9A) else Muted, fontSize = 10.sp, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("手动 BPM（自动分析失败时使用）", color = Gold, fontSize = 11.sp)
-            Text("$manualBpm", color = Color.White, fontSize = 11.sp)
-        }
-        Slider(
-            value = manualBpm.toFloat(),
-            onValueChange = { onManualBpmChange(it.toInt()) },
-            valueRange = 60f..180f,
-            steps = 119,
-            modifier = Modifier.fillMaxWidth().height(28.dp)
-        )
-        OutlinedButton(
-            onClick = onManualChart,
-            enabled = hasSong && !isAnalyzing,
-            modifier = Modifier.fillMaxWidth().height(42.dp),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Lavender)
-        ) { Text("按 $manualBpm BPM 生成备用谱") }
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("判定偏移", color = Gold, fontSize = 11.sp)
-            Text("${if (calibrationOffsetMs > 0) "+" else ""}${calibrationOffsetMs} ms", color = Color.White, fontSize = 11.sp)
-        }
-        Slider(
-            value = calibrationOffsetMs.toFloat(),
-            onValueChange = { onCalibrationOffsetChange(it.toInt()) },
-            valueRange = -200f..200f,
-            steps = 15,
-            modifier = Modifier.fillMaxWidth().height(28.dp)
-        )
-        Text("正值延后拍点，负值提前拍点", color = Muted, fontSize = 9.sp)
-        Spacer(Modifier.height(8.dp))
-        Button(
-            onClick = onStartDance, enabled = hasSong && !isAnalyzing,
-            modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Gold, disabledContainerColor = Color(0xFF514B42))
-        ) { Text(if (analysisLabel.startsWith("检测 BPM") || analysisLabel.startsWith("手动 BPM")) "使用已生成谱进入舞会" else "使用演示谱进入舞会", color = Night, fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp) }
-        Spacer(Modifier.height(18.dp))
-        Text("节奏 · 舞步 · 默契", color = Color(0xFF77758F), fontSize = 11.sp, letterSpacing = 3.sp)
     }
 }
 
