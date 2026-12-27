@@ -37,6 +37,28 @@ class BeatAnalyzerTest {
         assertTrue(result.beatTimesMs.size > 30)
     }
 
+    @Test fun tracksTempoChangeAcrossSongSections() {
+        val hopMs = 10.0
+        val envelope = MutableList(3_600) { 0.015f }
+        // First 18 seconds: 120 BPM; second 18 seconds: 150 BPM.
+        for (time in 100 until 1_800 step 50) envelope[time] = 0.9f
+        for (time in 1_820 until envelope.size step 40) envelope[time] = 0.9f
+
+        val result = BeatAnalyzer.analyze(envelope, hopMs)
+        assertTrue(result.tempoSegments.any { kotlin.math.abs(it.bpm - 120) <= 2 })
+        assertTrue(result.tempoSegments.any { kotlin.math.abs(it.bpm - 150) <= 3 })
+        assertTrue(result.beatTimesMs.zipWithNext().any { (a, b) -> b - a in 390L..410L })
+    }
+
+    @Test fun chartUsesLastDetectedTempoWhenExtendingBeyondAnalysisWindow() {
+        val analysis = BeatAnalysis(
+            120, 0.9f, listOf(1_000L, 1_500L, 2_000L),
+            listOf(TempoSegment(0, 2_000, 120, 0.9f), TempoSegment(2_000, 3_000, 150, 0.9f))
+        )
+        val chart = BeatAnalyzer.createChart(analysis, durationMs = 3_500)
+        assertEquals(listOf(1_000L, 1_500L, 2_000L, 2_400L, 2_800L, 3_200L), chart.map { it.timeMs })
+    }
+
     @Test fun rejectsNonFiniteEnergyValues() {
         val envelope = MutableList(500) { 0.02f }
         envelope[100] = Float.NaN
