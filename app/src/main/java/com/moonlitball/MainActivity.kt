@@ -603,57 +603,44 @@ private fun RhythmTrack(
     modifier: Modifier = Modifier
 ) {
     val laneColors = listOf(
-        Color(0xFFB8A7F5), Color(0xFF8ED8C1),
-        Color(0xFFFFD58A), Color(0xFFFF9EBA)
+        Color(0xFFB6CDE8), Color(0xFFB6D8C5),
+        Color(0xFFEBD19A), Color(0xFFE2B5C4)
     )
     Canvas(modifier) {
         val laneWidth = size.width / 4f
         val hitY = size.height * 0.82f
         val travelMs = 2200f
-        for (index in 0..4) {
-            val x = laneWidth * index
+        // Four faint, gilded streams are part of the ballroom floor inlay.
+        for (index in 0..3) {
+            val x = laneWidth * (index + 0.5f)
             drawLine(
-                color = Color(0x447F79A8),
-                start = androidx.compose.ui.geometry.Offset(x, 0f),
-                end = androidx.compose.ui.geometry.Offset(x, size.height),
-                strokeWidth = 1.dp.toPx()
+                Color(0x447F704F),
+                androidx.compose.ui.geometry.Offset(x, size.height * 0.12f),
+                androidx.compose.ui.geometry.Offset(x, hitY + 18.dp.toPx()),
+                1.dp.toPx()
             )
+            drawCircle(Color(0x447F704F), 18.dp.toPx(), androidx.compose.ui.geometry.Offset(x, hitY), style = Stroke(1.dp.toPx()))
+            drawCircle(Color(0x667F704F), 4.dp.toPx(), androidx.compose.ui.geometry.Offset(x, hitY))
         }
         drawLine(
-            color = Gold.copy(alpha = 0.9f),
-            start = androidx.compose.ui.geometry.Offset(0f, hitY),
-            end = androidx.compose.ui.geometry.Offset(size.width, hitY),
-            strokeWidth = 3.dp.toPx()
+            Brush.horizontalGradient(listOf(Color.Transparent, Color(0xFFE5C987), Color(0xFFF5E5B7), Color(0xFFE5C987), Color.Transparent)),
+            androidx.compose.ui.geometry.Offset(0f, hitY),
+            androidx.compose.ui.geometry.Offset(size.width, hitY),
+            2.dp.toPx()
         )
-        for (index in 0..3) {
-            val centerX = laneWidth * (index + 0.5f)
-            drawCircle(
-                color = laneColors[index].copy(alpha = 0.16f),
-                radius = 20.dp.toPx(),
-                center = androidx.compose.ui.geometry.Offset(centerX, hitY)
-            )
-        }
         notes.forEach { note ->
             val laneIndex = note.lane.ordinal
             val remaining = (note.timeMs - positionMs).toFloat()
             if (remaining in -180f..2200f) {
-                val progress = 1f - (remaining / travelMs)
+                val progress = 1f - remaining / travelMs
                 val y = hitY - progress * hitY
                 val x = laneWidth * (laneIndex + 0.5f)
                 val color = laneColors[laneIndex]
-                drawCircle(color.copy(alpha = 0.18f), 19.dp.toPx(), androidx.compose.ui.geometry.Offset(x, y))
-                drawCircle(color, 12.dp.toPx(), androidx.compose.ui.geometry.Offset(x, y))
-                drawCircle(Color.White.copy(alpha = 0.9f), 12.dp.toPx(), androidx.compose.ui.geometry.Offset(x, y), style = Stroke(1.5.dp.toPx()))
-                drawIntoCanvas { canvas ->
-                    val paint = android.graphics.Paint().apply {
-                        this.color = Color(0xFF17152F).toArgb()
-                        textSize = 12.sp.toPx()
-                        textAlign = android.graphics.Paint.Align.CENTER
-                        typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
-                        isAntiAlias = true
-                    }
-                    canvas.nativeCanvas.drawText(note.lane.label, x, y + paint.textSize * 0.36f, paint)
-                }
+                drawCircle(color.copy(alpha = 0.12f), 25.dp.toPx(), androidx.compose.ui.geometry.Offset(x,y))
+                drawCircle(Color(0x88E8D5A5), 14.dp.toPx(), androidx.compose.ui.geometry.Offset(x,y), style = Stroke(1.dp.toPx()))
+                drawCircle(color, 8.dp.toPx(), androidx.compose.ui.geometry.Offset(x,y))
+                drawCircle(Color.White.copy(alpha = 0.92f), 2.5.dp.toPx(), androidx.compose.ui.geometry.Offset(x-2.dp.toPx(),y-2.dp.toPx()))
+                drawLine(color.copy(alpha = 0.45f), androidx.compose.ui.geometry.Offset(x,y+10.dp.toPx()), androidx.compose.ui.geometry.Offset(x,y+22.dp.toPx()), 1.dp.toPx())
             }
         }
     }
