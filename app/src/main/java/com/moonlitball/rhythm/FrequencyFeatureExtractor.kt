@@ -45,7 +45,6 @@ class FrequencyFeatureExtractor(
         var low = 0.0
         var mid = 0.0
         var high = 0.0
-        val nyquist = sampleRate / 2.0
         for (bin in 1 until previousMagnitude.size) {
             val frequency = bin * sampleRate.toDouble() / frameSize
             val magnitude = hypot(real[bin], imaginary[bin]) / frameSize
