@@ -161,7 +161,10 @@ suspend fun analyzeAudioFile(
         if (blockFrames > 0) {
             envelope += sqrt(blockEnergy / blockFrames).toFloat()
         }
-        require(envelope.size >= 32) { "可读取的音频太短，至少需要约 1.5 秒有效音频。" }
+        val minimumAnalysisFrames = (8_000.0 * sampleRate / (framesPerBlock * 1000.0)).toInt()
+        require(envelope.size >= minimumAnalysisFrames) {
+            "有效音频不足 8 秒，无法可靠估算节拍。请使用更长的片段，或改用手动 BPM 制谱。"
+        }
         stage = "识别节拍与 BPM"
         val hopMs = framesPerBlock * 1000.0 / sampleRate
         val beatAnalysis = BeatAnalyzer.analyze(envelope, hopMs)
