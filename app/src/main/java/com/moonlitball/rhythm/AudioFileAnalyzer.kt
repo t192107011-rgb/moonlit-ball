@@ -13,7 +13,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.nio.ByteOrder
 import kotlin.coroutines.coroutineContext
-import kotlin.math.sqrt
 
 class AudioAnalysisException(val stage: String, message: String, cause: Throwable? = null) : Exception(message, cause)
 
@@ -24,7 +23,7 @@ data class AudioTrackAnalysis(
 
 /**
  * Decodes the selected local audio through Android's platform codecs and analyzes
- * up to the first 90 seconds. Only a compact RMS envelope is retained in memory.
+ * up to the first 90 seconds. Only compact FFT-derived band envelopes are retained in memory.
  */
 suspend fun analyzeAudioFile(
     context: Context,
