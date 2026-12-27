@@ -3,6 +3,8 @@ name: Android build
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+  push:
+    branches: ["rebuild/**"]
 
 concurrency:
   group: android-${{ github.event.pull_request.head.ref || github.ref_name }}
