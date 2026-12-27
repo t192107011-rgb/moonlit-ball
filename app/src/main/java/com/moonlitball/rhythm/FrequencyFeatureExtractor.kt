@@ -26,7 +26,7 @@ class FrequencyFeatureExtractor(
 
     init {
         require(sampleRate > 0)
-        require(frameSize >= 256 && frameSize and (frameSize - 1) == 0) {
+        require(frameSize >= 256 && (frameSize and (frameSize - 1)) == 0) {
             "FFT frame size must be a power of two"
         }
     }
