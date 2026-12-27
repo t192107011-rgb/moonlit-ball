@@ -66,15 +66,26 @@ class RhythmEngineTest {
         assertEquals(1, game.snapshot(1040).combo)
     }
 
-    @Test fun pointTouchCannotHitAnUnrelatedOrAlreadyResolvedCue() {
+    @Test fun pointTouchCannotHitAnUnknownOrAlreadyResolvedCue() {
         val game = engine()
-        val early = game.tap(1, 700)
-        assertEquals(null, early.noteId)
+        val unknown = game.tap(999, 1000)
+        assertEquals(null, unknown.noteId)
         val first = game.tap(1, 1000)
         assertEquals(Judgement.PERFECT, first.judgement)
         val duplicate = game.tap(1, 1000)
         assertEquals(null, duplicate.noteId)
         assertEquals(1, game.snapshot(1000).perfect)
+    }
+
+    @Test fun outOfWindowPointTapCountsOneMissAndCannotBeCountedAgain() {
+        val game = engine()
+        val early = game.tap(1, 700)
+        assertEquals(1, early.noteId)
+        assertEquals(Judgement.MISS, early.judgement)
+        assertEquals(1, game.snapshot(700).miss)
+        val duplicate = game.tap(1, 1000)
+        assertEquals(null, duplicate.noteId)
+        assertEquals(1, game.advance(2000).miss)
     }
 
     @Test fun demoChartUsesBeatIntervals() {
