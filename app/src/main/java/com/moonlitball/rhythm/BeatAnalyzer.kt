@@ -9,6 +9,13 @@ data class TempoSegment(
     val confidence: Float
 )
 
+data class BeatFeatureEnvelope(
+    val broadband: List<Float>,
+    val low: List<Float>,
+    val mid: List<Float>,
+    val high: List<Float>
+)
+
 data class BeatAnalysis(
     val bpm: Int,
     val confidence: Float,
@@ -29,7 +36,18 @@ object BeatAnalyzer {
         hopMs: Double,
         minBpm: Int = 60,
         maxBpm: Int = 180
+    ): BeatAnalysis = analyze(
+        BeatFeatureEnvelope(rmsEnvelope, rmsEnvelope, rmsEnvelope, rmsEnvelope),
+        hopMs, minBpm, maxBpm
+    )
+
+    fun analyze(
+        features: BeatFeatureEnvelope,
+        hopMs: Double,
+        minBpm: Int = 60,
+        maxBpm: Int = 180
     ): BeatAnalysis {
+        val rmsEnvelope = combineBands(features)
         require(hopMs.isFinite() && hopMs > 0.0) { "Invalid audio frame interval" }
         require(minBpm in 30..240 && maxBpm in minBpm..240)
         require(rmsEnvelope.size >= 32) { "Not enough audio frames to estimate tempo" }
@@ -72,6 +90,22 @@ object BeatAnalyzer {
         val weightedBpm = segments.map { it.bpm }.sorted()[segments.size / 2]
         val confidence = segments.map { it.confidence }.average().toFloat().coerceIn(0f, 1f)
         return BeatAnalysis(weightedBpm, confidence, merged, segments)
+    }
+
+    private fun combineBands(features: BeatFeatureEnvelope): List<Float> {
+        val bands = listOf(features.broadband, features.low, features.mid, features.high)
+        val size = bands.first().size
+        require(size >= 32 && bands.all { it.size == size }) { "Invalid audio feature envelope lengths" }
+        require(bands.all { band -> band.all { it.isFinite() && it >= 0f } }) {
+            "Invalid PCM feature values"
+        }
+        val weights = floatArrayOf(0.20f, 0.40f, 0.25f, 0.15f)
+        val scales = bands.map { band -> band.maxOrNull()?.coerceAtLeast(1e-6f) ?: 1e-6f }
+        return List(size) { index ->
+            bands.indices.sumOf { band ->
+                (bands[band][index] / scales[band]).coerceIn(0f, 1f) * weights[band]
+            }
+        }
     }
 
     private data class WindowEstimate(
