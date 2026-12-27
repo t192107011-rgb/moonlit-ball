@@ -219,24 +219,34 @@ object BeatAnalyzer {
         return WindowEstimate(bpm, confidence, bestLag, phase)
     }
 
-    private fun mergeBeatCandidates(
+    internal fun mergeBeatCandidates(
         candidates: List<Pair<Long, Double>>,
         hopMs: Double,
         segments: List<TempoSegment>
     ): List<Long> {
+        if (candidates.isEmpty() || segments.isEmpty()) return emptyList()
         val sorted = candidates.sortedBy { it.first }
         val result = ArrayList<Long>()
         val typicalPeriod = segments.map { 60_000.0 / it.bpm }.average()
-        val mergeDistance = (typicalPeriod * 0.30).toLong().coerceAtLeast((hopMs * 2).toLong())
+        // Candidates from overlapping windows can drift within one beat. Anchor
+        // each cluster to its first item instead of chaining against the previous
+        // item, which could otherwise merge several consecutive beats into one.
+        val mergeDistance = (typicalPeriod * 0.42).toLong().coerceAtLeast((hopMs * 2).toLong())
         var group = ArrayList<Pair<Long, Double>>()
+        fun flushGroup() {
+            if (group.isEmpty()) return
+            val totalWeight = group.sumOf { it.second.coerceAtLeast(0.0001) }
+            val weightedTime = group.sumOf { it.first.toDouble() * it.second.coerceAtLeast(0.0001) }
+            result += (weightedTime / totalWeight).toLong()
+            group = ArrayList()
+        }
         for (candidate in sorted) {
-            if (group.isNotEmpty() && candidate.first - group.last().first > mergeDistance) {
-                result += group.maxBy { it.second }.first
-                group = ArrayList()
+            if (group.isNotEmpty() && candidate.first - group.first().first > mergeDistance) {
+                flushGroup()
             }
             group += candidate
         }
-        if (group.isNotEmpty()) result += group.maxBy { it.second }.first
+        flushGroup()
         return result.distinct().sorted()
     }
 
