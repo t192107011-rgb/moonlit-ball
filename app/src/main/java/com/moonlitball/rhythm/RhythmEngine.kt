@@ -96,10 +96,13 @@ class RhythmEngine(
         val note = noteById[noteId]?.takeIf { it.id !in resolved }
             ?: return HitResult(null, Judgement.MISS, null)
         val offset = mediaPositionMs - note.timeMs
-        if (kotlin.math.abs(offset) > goodWindowMs) {
-            return HitResult(null, Judgement.MISS, offset)
-        }
         resolved += note.id
+        if (kotlin.math.abs(offset) > goodWindowMs) {
+            // A deliberate tap on this cue outside its timing window is a real
+            // miss. Resolve it immediately so advance() cannot count it twice.
+            apply(Judgement.MISS)
+            return HitResult(note.id, Judgement.MISS, offset)
+        }
         return judge(note, offset)
     }
 
