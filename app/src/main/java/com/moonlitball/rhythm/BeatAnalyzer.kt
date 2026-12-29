@@ -206,7 +206,13 @@ object BeatAnalyzer {
             if (fundamental <= 0.0) continue
             val half = if (lag / 2 >= minLag) correlations[lag / 2] else 0.0
             val double = if (lag * 2 <= maxLag) correlations[lag * 2] else 0.0
-            val score = fundamental + 0.15 * half + 0.20 * double
+            // When every other pulse is substantially weaker, the shorter
+            // lag can mistake a half-time groove for the true beat. Compare
+            // energy in the two halves of a doubled candidate period: a clear
+            // alternating strong/weak pattern is evidence for the longer lag.
+            val halfTimePenalty = alternatingHalfContrast(values, lag)
+            val score = fundamental + 0.15 * half + 0.20 * double +
+                0.25 * halfTimePenalty
             if (score > bestScore) {
                 bestScore = score
                 bestLag = lag
@@ -265,6 +271,32 @@ object BeatAnalyzer {
             result[i] = sqrt((envelope[i] - baseline.toFloat()).coerceAtLeast(0f).toDouble()).toFloat()
         }
         return result
+    }
+
+    /**
+     * Returns 0 for equally strong half-beats and approaches 1 when one half
+     * of a doubled period is consistently stronger than the other. This helps
+     * distinguish a genuine slower pulse from a fast pulse train with weak
+     * intervening transients; perfectly even pulses remain intentionally
+     * tempo-ambiguous.
+     */
+    private fun alternatingHalfContrast(values: FloatArray, lag: Int): Double {
+        if (lag <= 0 || lag * 2 >= values.size) return 0.0
+        val folded = DoubleArray(lag * 2)
+        for (i in values.indices) folded[i % (lag * 2)] += values[i].toDouble()
+        var strongestPair = 0.0
+        var weakerHalf = 0.0
+        for (phase in 0 until lag) {
+            val first = folded[phase]
+            val second = folded[phase + lag]
+            val pair = first + second
+            if (pair > strongestPair) {
+                strongestPair = pair
+                weakerHalf = minOf(first, second)
+            }
+        }
+        if (strongestPair <= 1e-9) return 0.0
+        return (1.0 - 2.0 * weakerHalf / strongestPair).coerceIn(0.0, 1.0)
     }
 
     private fun normalizedCorrelation(values: FloatArray, lag: Int): Double {
