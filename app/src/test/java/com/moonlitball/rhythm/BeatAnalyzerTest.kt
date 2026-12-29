@@ -38,6 +38,18 @@ class BeatAnalyzerTest {
         assertEquals(listOf(500L, 1_500L), subdivisions)
     }
 
+    @Test fun prefersSlowerPulseWhenInterveningHalfBeatsAreConsistentlyWeaker() {
+        val hopMs = 10.0
+        val envelope = MutableList(2_400) { 0.02f }
+        // A 60 BPM pulse with weaker off-beat transients halfway between beats.
+        for (time in 100 until envelope.size step 100) {
+            envelope[time] = 1.0f
+            if (time + 50 < envelope.size) envelope[time + 50] = 0.68f
+        }
+        val result = BeatAnalyzer.analyze(envelope, hopMs)
+        assertTrue(kotlin.math.abs(result.bpm - 60) <= 2)
+    }
+
     @Test fun estimatesTempoFromRegularPulseEnvelope() {
         val hopMs = 10.0
         val envelope = MutableList(2400) { 0.02f }
